@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    LOCAL DEVELOPMENT ONLY:
+    Allows cleartext HTTP traffic solely to 127.0.0.1 (e.g., for local backend testing with `adb reverse`).
+    TODO: Remove or replace this configuration with HTTPS before creating a release build.
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+    </domain-config>
+</network-security-config>
