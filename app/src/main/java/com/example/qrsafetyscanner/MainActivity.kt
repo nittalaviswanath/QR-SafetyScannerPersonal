@@ -1,18 +1,24 @@
 package com.example.qrsafetyscanner
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.pm.PackageManager
+import android.hardware.camera2.CameraCharacteristics
+import android.hardware.camera2.CameraManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,44 +28,236 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetCredentialResponse
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
+import androidx.credentials.exceptions.NoCredentialException
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.example.qrsafetyscanner.ui.theme.QRSafetyScannerTheme
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.GoogleAuthProvider
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            QRSafetyScannerTheme {
-                QRScannerApp()
+            val systemDark = isSystemInDarkTheme()
+            var isDarkTheme by rememberSaveable { mutableStateOf(systemDark) }
+            QRSafetyScannerTheme(darkTheme = isDarkTheme) {
+                QRSafetyScannerRoot(
+                    isDarkTheme = isDarkTheme,
+                    onThemeSelected = { isDarkTheme = it }
+                )
             }
         }
     }
 }
 
 @Composable
-fun QRScannerApp() {
+fun QRSafetyScannerRoot(
+    isDarkTheme: Boolean = false,
+    onThemeSelected: (Boolean) -> Unit = {}
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val scope = rememberCoroutineScope()
+    val auth = remember { FirebaseAuth.getInstance() }
+    var isSignedIn by remember { mutableStateOf(auth.currentUser != null) }
+    var debugBypassSignIn by remember { mutableStateOf(false) }
+    var isGoogleLoading by remember { mutableStateOf(false) }
+    var authError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(auth) {
+        val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+            isSignedIn = firebaseAuth.currentUser != null
+        }
+        auth.addAuthStateListener(listener)
+        onDispose {
+            auth.removeAuthStateListener(listener)
+        }
+    }
+
+    if (isSignedIn || (BuildConfig.DEBUG && debugBypassSignIn)) {
+        QRScannerApp(
+            isDarkTheme = isDarkTheme,
+            onThemeSelected = onThemeSelected,
+            onSignOut = {
+                auth.signOut()
+                debugBypassSignIn = false
+                isSignedIn = false
+            }
+        )
+    } else {
+        LoginScreen(
+            isGoogleLoading = isGoogleLoading,
+            errorMessage = authError,
+            onSignInClick = { _, _ ->
+                authError = null
+                isSignedIn = true
+            },
+            onDebugSkipClick = if (BuildConfig.DEBUG) {
+                {
+                    authError = null
+                    debugBypassSignIn = true
+                }
+            } else {
+                null
+            },
+            onGoogleClick = {
+                if (isGoogleLoading) return@LoginScreen
+                if (activity == null) {
+                    authError = "Unable to start Google sign-in from this context."
+                    return@LoginScreen
+                }
+                authError = null
+                isGoogleLoading = true
+                scope.launch {
+                    try {
+                        val webClientId = activity.getString(R.string.default_web_client_id)
+                        val credentialManager = CredentialManager.create(activity)
+                        val result = requestGoogleCredential(
+                            activity = activity,
+                            webClientId = webClientId,
+                            credentialManager = credentialManager
+                        )
+
+                        val credential = result.credential
+                        if (credential is CustomCredential &&
+                            credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL
+                        ) {
+                            val googleIdTokenCredential =
+                                GoogleIdTokenCredential.createFrom(credential.data)
+                            val firebaseCredential =
+                                GoogleAuthProvider.getCredential(googleIdTokenCredential.idToken, null)
+                            auth.signInWithCredential(firebaseCredential)
+                                .addOnSuccessListener {
+                                    isGoogleLoading = false
+                                    isSignedIn = auth.currentUser != null
+                                }
+                                .addOnFailureListener { exception ->
+                                    isGoogleLoading = false
+                                    authError = exception.localizedMessage
+                                        ?: "Firebase sign-in failed. Please try again."
+                                }
+                        } else {
+                            isGoogleLoading = false
+                            authError = "Unexpected credential type returned by Google Sign-In."
+                        }
+                    } catch (_: GetCredentialCancellationException) {
+                        isGoogleLoading = false
+                        authError = "Google sign-in was cancelled."
+                    } catch (_: NoCredentialException) {
+                        isGoogleLoading = false
+                        authError =
+                            "No Google account available on this device. Please add a Google account or check Google Play services."
+                    } catch (e: GoogleIdTokenParsingException) {
+                        isGoogleLoading = false
+                        authError = e.localizedMessage ?: "Failed to parse Google ID token."
+                    } catch (e: GetCredentialException) {
+                        isGoogleLoading = false
+                        authError = e.errorMessage?.toString()
+                            ?: e.localizedMessage
+                            ?: "Google sign-in failed. Please try again."
+                    } catch (e: Exception) {
+                        isGoogleLoading = false
+                        authError = e.localizedMessage ?: "Google sign-in failed. Please try again."
+                    }
+                }
+            }
+        )
+    }
+}
+
+private suspend fun requestGoogleCredential(
+    activity: Activity,
+    webClientId: String,
+    credentialManager: CredentialManager
+): GetCredentialResponse {
+    val googleIdOption = GetGoogleIdOption.Builder()
+        .setFilterByAuthorizedAccounts(false)
+        .setServerClientId(webClientId)
+        .setAutoSelectEnabled(false)
+        .build()
+
+    val bottomSheetRequest = GetCredentialRequest.Builder()
+        .addCredentialOption(googleIdOption)
+        .build()
+
+    return try {
+        credentialManager.getCredential(
+            request = bottomSheetRequest,
+            context = activity
+        )
+    } catch (_: NoCredentialException) {
+        // Fallback to the explicit Sign in with Google button flow (e.g. when bottom-sheet
+        // sign-in prompts are disabled in Google Account settings on the device/emulator).
+        val signInWithGoogleOption = GetSignInWithGoogleOption.Builder(
+            serverClientId = webClientId
+        ).build()
+
+        val buttonRequest = GetCredentialRequest.Builder()
+            .addCredentialOption(signInWithGoogleOption)
+            .build()
+
+        credentialManager.getCredential(
+            request = buttonRequest,
+            context = activity
+        )
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+@Composable
+fun QRScannerApp(
+    isDarkTheme: Boolean = false,
+    onThemeSelected: (Boolean) -> Unit = {},
+    onSignOut: () -> Unit = {}
+) {
     val context = LocalContext.current
     var scanning by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
     var decodedText by remember { mutableStateOf<String?>(null) }
     var scanCounter by remember { mutableIntStateOf(0) }
     var urlCheckState by remember { mutableStateOf<UrlCheckState?>(null) }
+    var recentScans by remember { mutableStateOf<List<RecentScanItem>>(emptyList()) }
+    var isFlashlightOn by remember { mutableStateOf(false) }
+    var statusMessage by remember { mutableStateOf<String?>(null) }
     var permissionGranted by remember {
         mutableStateOf(
             ContextCompat.checkSelfPermission(
@@ -69,18 +267,85 @@ fun QRScannerApp() {
         )
     }
 
+    val cameraManager = remember(context) {
+        context.getSystemService(Context.CAMERA_SERVICE) as? CameraManager
+    }
+    val torchCameraId = remember(cameraManager) {
+        findTorchCameraId(cameraManager)
+    }
+
+    DisposableEffect(cameraManager, torchCameraId) {
+        if (cameraManager == null || torchCameraId == null) {
+            onDispose {}
+        } else {
+            val callback = object : CameraManager.TorchCallback() {
+                override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
+                    if (cameraId == torchCameraId) {
+                        isFlashlightOn = enabled
+                    }
+                }
+            }
+            cameraManager.registerTorchCallback(callback, null)
+            onDispose {
+                cameraManager.unregisterTorchCallback(callback)
+            }
+        }
+    }
+
+    val photoPickerLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        try {
+            val image = InputImage.fromFilePath(context, uri)
+            BarcodeScanning.getClient().process(image)
+                .addOnSuccessListener { barcodes ->
+                    val qrValue = barcodes.firstOrNull {
+                        it.format == Barcode.FORMAT_QR_CODE
+                    }?.rawValue
+                    if (qrValue != null) {
+                        decodedText = qrValue
+                        scanCounter += 1
+                    } else {
+                        statusMessage = "No QR code found in the selected image."
+                    }
+                }
+                .addOnFailureListener {
+                    statusMessage = "Could not read QR code from the selected image."
+                }
+        } catch (_: Exception) {
+            statusMessage = "Could not open the selected image."
+        }
+    }
+
     LaunchedEffect(decodedText, scanCounter) {
         val text = decodedText
         if (text == null) {
             urlCheckState = null
             return@LaunchedEffect
         }
+        val currentScanId = scanCounter
         val validUrl = extractValidHttpUrl(text)
-        if (validUrl == null) {
-            urlCheckState = UrlCheckState.NotHttpUrl
+        val initialState = if (validUrl == null) {
+            UrlCheckState.NotHttpUrl
         } else {
-            urlCheckState = UrlCheckState.Loading
-            urlCheckState = checkUrlSafety(validUrl)
+            UrlCheckState.Loading
+        }
+        urlCheckState = initialState
+        recentScans = listOf(
+            RecentScanItem(
+                id = currentScanId,
+                content = text,
+                urlCheckState = initialState
+            )
+        ) + recentScans.filterNot { it.id == currentScanId }
+
+        if (validUrl != null) {
+            val resultState = checkUrlSafety(validUrl)
+            urlCheckState = resultState
+            recentScans = recentScans.map { item ->
+                if (item.id == currentScanId) item.copy(urlCheckState = resultState) else item
+            }
         }
     }
 
@@ -101,9 +366,25 @@ fun QRScannerApp() {
             onCancel = { scanning = false }
         )
 
+        showSettings -> SettingsScreen(
+            currentUser = FirebaseAuth.getInstance().currentUser,
+            flaggedScans = recentScans.filter { it.urlCheckState is UrlCheckState.KnownThreat },
+            isDarkTheme = isDarkTheme,
+            onThemeSelected = onThemeSelected,
+            onBackClick = { showSettings = false },
+            onSignOutClick = {
+                showSettings = false
+                onSignOut()
+            }
+        )
+
         else -> HomeScreen(
             decodedText = decodedText,
             urlCheckState = urlCheckState,
+            recentScans = recentScans,
+            isFlashlightOn = isFlashlightOn,
+            statusMessage = statusMessage,
+            onStatusMessageShown = { statusMessage = null },
             onScanClick = {
                 if (permissionGranted) {
                     scanning = true
@@ -114,127 +395,73 @@ fun QRScannerApp() {
             onScanAgain = {
                 decodedText = null
                 urlCheckState = null
-                scanning = true
-            }
+                if (permissionGranted) {
+                    scanning = true
+                } else {
+                    permissionLauncher.launch(Manifest.permission.CAMERA)
+                }
+            },
+            onFlashlightClick = {
+                if (cameraManager == null || torchCameraId == null) {
+                    statusMessage = "Flashlight is not available on this device."
+                } else {
+                    try {
+                        val nextState = !isFlashlightOn
+                        cameraManager.setTorchMode(torchCameraId, nextState)
+                        isFlashlightOn = nextState
+                    } catch (_: Exception) {
+                        statusMessage = "Unable to toggle flashlight."
+                    }
+                }
+            },
+            onScanPhotoClick = {
+                photoPickerLauncher.launch(
+                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                )
+            },
+            onSettingsClick = { showSettings = true },
+            onSignOutClick = onSignOut
         )
     }
 }
 
+private fun findTorchCameraId(cameraManager: CameraManager?): String? {
+    if (cameraManager == null) return null
+    return try {
+        val ids = cameraManager.cameraIdList
+        ids.firstOrNull { id ->
+            val characteristics = cameraManager.getCameraCharacteristics(id)
+            val hasFlash = characteristics.get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+            val isBack = characteristics.get(CameraCharacteristics.LENS_FACING) ==
+                CameraCharacteristics.LENS_FACING_BACK
+            hasFlash && isBack
+        } ?: ids.firstOrNull { id ->
+            cameraManager.getCameraCharacteristics(id)
+                .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+        }
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @Composable
-fun HomeScreen(
-    decodedText: String?,
-    urlCheckState: UrlCheckState?,
-    onScanClick: () -> Unit,
-    onScanAgain: () -> Unit
-) {
-    Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+fun ThreatExplanationCard(explanation: ThreatExplanation) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer,
+            contentColor = MaterialTheme.colorScheme.onErrorContainer
+        )
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
             Text(
-                text = "QR Safety Scanner",
-                style = MaterialTheme.typography.headlineMedium
+                text = explanation.title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
             )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            if (decodedText == null) {
-                Text(
-                    text = "Scan a QR code to view its contents.",
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-                Spacer(modifier = Modifier.height(24.dp))
-                Button(onClick = onScanClick) {
-                    Text("Scan QR code")
-                }
-            } else {
-                Text(
-                    text = "Scanned content",
-                    style = MaterialTheme.typography.titleLarge
-                )
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = decodedText,
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-
-                Spacer(modifier = Modifier.height(16.dp))
-
-                when (urlCheckState) {
-                    UrlCheckState.Loading -> {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp))
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "Checking URL safety…",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-
-                    is UrlCheckState.KnownThreat -> {
-                        Text(
-                            text = "Known threat",
-                            color = MaterialTheme.colorScheme.error,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                        if (urlCheckState.threatTypes.isNotEmpty()) {
-                            Spacer(modifier = Modifier.height(4.dp))
-                            Text(
-                                text = "Threat types: ${urlCheckState.threatTypes.joinToString(", ")}",
-                                color = MaterialTheme.colorScheme.error,
-                                textAlign = TextAlign.Center,
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                        }
-                    }
-
-                    UrlCheckState.NoKnownThreat -> {
-                        Text(
-                            text = "No known threat found",
-                            color = MaterialTheme.colorScheme.primary,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-
-                    UrlCheckState.Error -> {
-                        Text(
-                            text = "Couldn’t check",
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.titleMedium
-                        )
-                    }
-
-                    UrlCheckState.NotHttpUrl -> {
-                        Text(
-                            text = "Not an HTTP or HTTPS URL — safety check skipped.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-                    }
-
-                    null -> Unit
-                }
-
-                Spacer(modifier = Modifier.height(24.dp))
-                Button(onClick = onScanAgain) {
-                    Text("Scan another")
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(4.dp))
             Text(
-                text = "Links won’t open automatically.",
-                textAlign = TextAlign.Center,
+                text = explanation.description,
                 style = MaterialTheme.typography.bodyMedium
             )
         }

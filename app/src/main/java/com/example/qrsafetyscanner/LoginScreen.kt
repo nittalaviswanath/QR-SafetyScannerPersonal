@@ -125,8 +125,11 @@ private data class DialogMessage(
 fun LoginScreen(
     modifier: Modifier = Modifier,
     isLoading: Boolean = false,
+    isGoogleLoading: Boolean = false,
+    errorMessage: String? = null,
     onSignInClick: (String, String) -> Unit = { _, _ -> },
     onGoogleClick: () -> Unit = {},
+    onDebugSkipClick: (() -> Unit)? = null,
     onForgotPasswordClick: () -> Unit = {},
     onCreateAccountClick: () -> Unit = {}
 ) {
@@ -144,7 +147,7 @@ fun LoginScreen(
     var currentPage by rememberSaveable { mutableStateOf(AuthPage.SIGN_IN) }
     var forgotStep by rememberSaveable { mutableStateOf(ForgotPasswordStep.ENTER_EMAIL) }
     var internalLoading by rememberSaveable { mutableStateOf(false) }
-    val loading = isLoading || internalLoading
+    val loading = isLoading || internalLoading || isGoogleLoading
 
     // Banner shown on Sign In after creating an account or resetting password
     var signInNotice by rememberSaveable { mutableStateOf<String?>(null) }
@@ -197,7 +200,10 @@ fun LoginScreen(
                 AuthPage.SIGN_IN -> SignInForm(
                     initialEmail = prefillEmail,
                     noticeMessage = signInNotice,
+                    errorMessage = errorMessage,
                     isLoading = loading,
+                    isGoogleLoading = isGoogleLoading,
+                    onDebugSkipClick = onDebugSkipClick,
                     onSubmitCredentials = { email, password ->
                         dismissKeyboard()
                         signInNotice = null
@@ -232,11 +238,8 @@ fun LoginScreen(
                     onDismissKeyboard = { dismissKeyboard() },
                     onGoogleClick = {
                         dismissKeyboard()
+                        signInNotice = null
                         onGoogleClick()
-                        dialogMessage = DialogMessage(
-                            title = "Continue with Google",
-                            body = "Google Sign-In is UI-only for now. Once Firebase / Google Auth is added, it will sign the user in here."
-                        )
                     },
                     onForgotPasswordClick = {
                         dismissKeyboard()
@@ -464,7 +467,10 @@ private fun AuthHeader() {
 private fun ColumnScope.SignInForm(
     initialEmail: String,
     noticeMessage: String?,
+    errorMessage: String?,
     isLoading: Boolean,
+    isGoogleLoading: Boolean,
+    onDebugSkipClick: (() -> Unit)?,
     onSubmitCredentials: (String, String) -> Unit,
     validateAccountError: (String, String) -> Pair<String?, String?>,
     onDismissKeyboard: () -> Unit,
@@ -546,6 +552,16 @@ private fun ColumnScope.SignInForm(
             backgroundColor = SuccessBg,
             borderColor = SuccessBorder,
             textColor = SuccessText
+        )
+    }
+
+    if (errorMessage != null) {
+        Spacer(modifier = Modifier.height(14.dp))
+        StatusBanner(
+            text = errorMessage,
+            backgroundColor = Color(0xFFFEF2F2),
+            borderColor = Color(0xFFFCA5A5),
+            textColor = ErrorRed
         )
     }
 
@@ -668,12 +684,44 @@ private fun ColumnScope.SignInForm(
             contentColor = BrandBlue
         )
     ) {
-        Text(
-            text = "Continue with Google",
-            fontSize = 15.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Default
-        )
+        if (isGoogleLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(20.dp),
+                strokeWidth = 2.dp,
+                color = BrandBlue
+            )
+            Spacer(modifier = Modifier.size(10.dp))
+            Text(
+                text = "Signing in…",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default
+            )
+        } else {
+            Text(
+                text = "Continue with Google",
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default
+            )
+        }
+    }
+
+    if (BuildConfig.DEBUG && onDebugSkipClick != null) {
+        Spacer(modifier = Modifier.height(10.dp))
+        TextButton(
+            onClick = onDebugSkipClick,
+            enabled = !isLoading,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                text = "Skip sign-in (Debug only)",
+                color = TextSecondary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
+                fontFamily = FontFamily.Default
+            )
+        }
     }
 
     Spacer(modifier = Modifier.height(24.dp))

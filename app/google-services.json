@@ -1,0 +1,47 @@
+{
+  "project_info": {
+    "project_number": "517426094043",
+    "project_id": "qr-safety-scanner-5a966",
+    "storage_bucket": "qr-safety-scanner-5a966.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:517426094043:android:d3cf384e1c508e521511fe",
+        "android_client_info": {
+          "package_name": "com.example.qrsafetyscanner"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "517426094043-r51nop5k6kh73jik5ru3fqapbb56gr43.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "com.example.qrsafetyscanner",
+            "certificate_hash": "c3b854246e146a08676eb6770b119b85994cd92e"
+          }
+        },
+        {
+          "client_id": "517426094043-b9g9sk72er40eqa6hfvgmhiiqj10u6js.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCejkjrZ8ifuhkGKBe270srlGRiaUaOLGU"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "517426094043-b9g9sk72er40eqa6hfvgmhiiqj10u6js.apps.googleusercontent.com",
+              "client_type": 3
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

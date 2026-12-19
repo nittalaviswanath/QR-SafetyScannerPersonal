@@ -20,6 +20,47 @@ sealed interface UrlCheckState {
     data object Error : UrlCheckState
 }
 
+data class ThreatExplanation(
+    val title: String,
+    val description: String
+)
+
+/**
+ * Maps a Google Safe Browsing threat type string to a display name and plain-language explanation.
+ */
+fun explainThreatType(threatType: String): ThreatExplanation {
+    return when (threatType.trim().uppercase()) {
+        "SOCIAL_ENGINEERING" -> ThreatExplanation(
+            title = "Social engineering / phishing",
+            description = "This page may pretend to be a trusted person or organization to trick you into sharing information, such as a password or payment details."
+        )
+        "MALWARE" -> ThreatExplanation(
+            title = "Malware",
+            description = "This site may try to deliver software designed to harm your device, data, or the people using it."
+        )
+        "UNWANTED_SOFTWARE" -> ThreatExplanation(
+            title = "Unwanted software",
+            description = "This site may offer software that Google considers unwanted. It isn’t classified as malware, but it may behave in ways you don’t want."
+        )
+        "POTENTIALLY_HARMFUL_APPLICATION" -> ThreatExplanation(
+            title = "Potentially harmful application",
+            description = "An Android app from this source may be flagged by Google Play Protect as potentially harmful. Don’t install it unless you can verify the source."
+        )
+        else -> {
+            val formattedName = threatType
+                .trim()
+                .replace('_', ' ')
+                .lowercase()
+                .replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+                .ifEmpty { "Unknown threat" }
+            ThreatExplanation(
+                title = formattedName,
+                description = "Google Safe Browsing flagged this URL as a potential security threat."
+            )
+        }
+    }
+}
+
 /**
  * Returns the trimmed URL if [rawText] is a valid HTTP or HTTPS URL, or null otherwise.
  */
