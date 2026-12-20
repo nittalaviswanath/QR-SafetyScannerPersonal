@@ -14,11 +14,11 @@
       },
       "oauth_client": [
         {
-          "client_id": "517426094043-r51nop5k6kh73jik5ru3fqapbb56gr43.apps.googleusercontent.com",
+          "client_id": "517426094043-bm9l5qmhsne4n0g4vg73h9q6trbc6qnq.apps.googleusercontent.com",
           "client_type": 1,
           "android_info": {
             "package_name": "com.example.qrsafetyscanner",
-            "certificate_hash": "c3b854246e146a08676eb6770b119b85994cd92e"
+            "certificate_hash": "c3d854246e146a08676eb6770b119b85994cd92e"
           }
         },
         {

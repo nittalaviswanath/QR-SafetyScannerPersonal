@@ -1,0 +1,360 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Collection: users/{userId}/scan_history
+    // Document ID: auto-generated scan ID
+    // Fields:
+    //   - content: string (required, immutable, 1..2048 chars)
+    //   - normalizedContent: string (required, immutable, 1..2048 chars)
+    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - scannedAt: timestamp (required, immutable)
+    //
+    // Collection: users/{userId}/saved_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - note: string (optional, 1..80 chars)
+    //   - savedAt: timestamp (required, must equal request.time)
+    //
+    // Collection: users/{userId}/report_history
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - note: string (optional, 1..80 chars)
+    //   - reportedAt: timestamp (required, must equal request.time)
+    //
+    // ===============================================================
+    // Assumed Data Model
+    // Collection: users/{userId}/scan_history
+    // Document ID: auto-generated scan ID
+    // Fields:
+    //   - content: string (required, immutable, 1..2048 chars)
+    //   - normalizedContent: string (required, immutable, 1..2048 chars)
+    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - scannedAt: timestamp (required, immutable)
+    //
+    // Collection: users/{userId}/saved_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - note: string (optional, 1..80 chars)
+    //   - savedAt: timestamp (required, must equal request.time)
+    //
+    // Collection: users/{userId}/report_history
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - note: string (optional, 1..80 chars)
+    //   - reportedAt: timestamp (required, must equal request.time)
+    //
+    // ===============================================================
+    //
+    // Collection: reported_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - isUrl: bool (required)
+    //   - reportedByUid: string (required, immutable, must equal request.auth.uid)
+    //   - reportedAt: timestamp (required, immutable, must equal request.time)
+    //
+    // Collection: users/{userId}/scan_history
+    // Document ID: auto-generated scan ID
+    // Fields:
+    //   - content: string (required, immutable, 1..2048 chars)
+    //   - normalizedContent: string (required, immutable, 1..2048 chars)
+    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - scannedAt: timestamp (required, immutable)
+    //
+    // Collection: users/{userId}/saved_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - note: string (optional, 1..80 chars)
+    //   - savedAt: timestamp (required, must equal request.time)
+    //
+    // Collection: users/{userId}/report_history
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - note: string (optional, 1..80 chars)
+    //   - reportedAt: timestamp (required, must equal request.time)
+    //
+    // ===============================================================
+
+    // Collection: users/{userId}/scan_history
+    // Document ID: auto-generated scan ID
+    // Fields:
+    //   - content: string (required, immutable, 1..2048 chars)
+    //   - normalizedContent: string (required, immutable, 1..2048 chars)
+    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - scannedAt: timestamp (required, immutable)
+    //
+    // Collection: users/{userId}/saved_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - note: string (optional, 1..80 chars)
+    //   - savedAt: timestamp (required, must equal request.time)
+    //
+    // Collection: users/{userId}/report_history
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - note: string (optional, 1..80 chars)
+    //   - reportedAt: timestamp (required, must equal request.time)
+    //
+    // ===============================================================
+    // Helper Functions
+    // Collection: users/{userId}/scan_history
+    // Document ID: auto-generated scan ID
+    // Fields:
+    //   - content: string (required, immutable, 1..2048 chars)
+    //   - normalizedContent: string (required, immutable, 1..2048 chars)
+    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - scannedAt: timestamp (required, immutable)
+    //
+    // Collection: users/{userId}/saved_qrs
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
+    //   - communityFlagged: bool (required)
+    //   - note: string (optional, 1..80 chars)
+    //   - savedAt: timestamp (required, must equal request.time)
+    //
+    // Collection: users/{userId}/report_history
+    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
+    // Fields:
+    //   - contentHash: string (required, immutable, matches document ID)
+    //   - content: string (required, 1..2048 chars)
+    //   - normalizedContent: string (required, 1..2048 chars)
+    //   - note: string (optional, 1..80 chars)
+    //   - reportedAt: timestamp (required, must equal request.time)
+    //
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isValidSafetyStatus(status) {
+      return status is string &&
+        status in ['SAFE', 'THREAT', 'NOT_URL', 'ERROR', 'CHECKING'];
+    }
+
+    function isValidOptionalNote() {
+      return !('note' in request.resource.data)
+        || (request.resource.data.note is string
+          && request.resource.data.note.size() >= 1
+          && request.resource.data.note.size() <= 80);
+    }
+
+    function isValidScanHistoryFields() {
+      return hasOnlyAllowedFields([
+          'content',
+          'normalizedContent',
+          'contentHash',
+          'safetyStatus',
+          'communityFlagged',
+          'scannedAt'
+        ])
+        && hasRequiredFields([
+          'content',
+          'normalizedContent',
+          'contentHash',
+          'safetyStatus',
+          'communityFlagged',
+          'scannedAt'
+        ])
+        && request.resource.data.content is string
+        && request.resource.data.content.size() >= 1
+        && request.resource.data.content.size() <= 2048
+        && request.resource.data.normalizedContent is string
+        && request.resource.data.normalizedContent.size() >= 1
+        && request.resource.data.normalizedContent.size() <= 2048
+        && request.resource.data.contentHash is string
+        && request.resource.data.contentHash.matches('^[0-9a-f]{64}$')
+        && isValidSafetyStatus(request.resource.data.safetyStatus)
+        && request.resource.data.communityFlagged is bool;
+    }
+
+    function isValidSavedQr(contentHash) {
+      return hasOnlyAllowedFields([
+          'contentHash',
+          'content',
+          'normalizedContent',
+          'safetyStatus',
+          'communityFlagged',
+          'note',
+          'savedAt'
+        ])
+        && hasRequiredFields([
+          'contentHash',
+          'content',
+          'normalizedContent',
+          'safetyStatus',
+          'communityFlagged',
+          'savedAt'
+        ])
+        && contentHash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.contentHash is string
+        && request.resource.data.contentHash == contentHash
+        && request.resource.data.content is string
+        && request.resource.data.content.size() >= 1
+        && request.resource.data.content.size() <= 2048
+        && request.resource.data.normalizedContent is string
+        && request.resource.data.normalizedContent.size() >= 1
+        && request.resource.data.normalizedContent.size() <= 2048
+        && isValidSafetyStatus(request.resource.data.safetyStatus)
+        && request.resource.data.communityFlagged is bool
+        && isValidOptionalNote()
+        && request.resource.data.savedAt == request.time;
+    }
+
+    function isValidUserReport(contentHash) {
+      return hasOnlyAllowedFields([
+          'contentHash',
+          'content',
+          'normalizedContent',
+          'note',
+          'reportedAt'
+        ])
+        && hasRequiredFields([
+          'contentHash',
+          'content',
+          'normalizedContent',
+          'reportedAt'
+        ])
+        && contentHash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.contentHash is string
+        && request.resource.data.contentHash == contentHash
+        && request.resource.data.content is string
+        && request.resource.data.content.size() >= 1
+        && request.resource.data.content.size() <= 2048
+        && request.resource.data.normalizedContent is string
+        && request.resource.data.normalizedContent.size() >= 1
+        && request.resource.data.normalizedContent.size() <= 2048
+        && isValidOptionalNote()
+        && request.resource.data.reportedAt == request.time;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function isValidQrReport(contentHash) {
+      return hasOnlyAllowedFields([
+          'contentHash',
+          'normalizedContent',
+          'isUrl',
+          'reportedByUid',
+          'reportedAt'
+        ])
+        && hasRequiredFields([
+          'contentHash',
+          'normalizedContent',
+          'isUrl',
+          'reportedByUid',
+          'reportedAt'
+        ])
+        && contentHash.matches('^[0-9a-f]{64}$')
+        && request.resource.data.contentHash is string
+        && request.resource.data.contentHash == contentHash
+        && request.resource.data.normalizedContent is string
+        && request.resource.data.normalizedContent.size() >= 1
+        && request.resource.data.normalizedContent.size() <= 2048
+        && request.resource.data.isUrl is bool
+        && request.resource.data.reportedByUid is string
+        && request.resource.data.reportedByUid == request.auth.uid
+        && request.resource.data.reportedAt == request.time;
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Shared community-reported QR codes:
+    // Authenticated users can read flagged status and create new reports,
+    // but cannot update or delete existing reports.
+    match /reported_qrs/{contentHash} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidQrReport(contentHash);
+      allow update, delete: if false;
+    }
+
+    // Per-user scan history: only the owning authenticated user can read or write.
+    match /users/{userId}/scan_history/{scanId} {
+      allow read: if isOwner(userId);
+      allow create: if isOwner(userId)
+        && isValidScanHistoryFields()
+        && request.resource.data.scannedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidScanHistoryFields()
+        && request.resource.data.content == resource.data.content
+        && request.resource.data.normalizedContent == resource.data.normalizedContent
+        && request.resource.data.contentHash == resource.data.contentHash
+        && request.resource.data.scannedAt == resource.data.scannedAt;
+      allow delete: if isOwner(userId);
+    }
+
+    // Per-user saved QR items: only the owning authenticated user can read, save, or unsave.
+    match /users/{userId}/saved_qrs/{contentHash} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidSavedQr(contentHash);
+      allow delete: if isOwner(userId);
+    }
+
+    // Per-user report history (including personal notes): private to the owning user.
+    match /users/{userId}/report_history/{contentHash} {
+      allow read: if isOwner(userId);
+      allow create, update: if isOwner(userId) && isValidUserReport(contentHash);
+      allow delete: if isOwner(userId);
+    }
+  }
+}

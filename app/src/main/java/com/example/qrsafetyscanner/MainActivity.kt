@@ -174,9 +174,10 @@ fun QRSafetyScannerRoot(
                             isGoogleLoading = false
                             authError = "Unexpected credential type returned by Google Sign-In."
                         }
-                    } catch (_: GetCredentialCancellationException) {
+                    } catch (e: GetCredentialCancellationException) {
                         isGoogleLoading = false
-                        authError = "Google sign-in was cancelled."
+                        authError = e.errorMessage?.toString()?.takeIf { it.isNotBlank() }
+                            ?: "Google sign-in was cancelled."
                     } catch (_: NoCredentialException) {
                         isGoogleLoading = false
                         authError =
@@ -255,7 +256,28 @@ fun QRScannerApp(
     var decodedText by remember { mutableStateOf<String?>(null) }
     var scanCounter by remember { mutableIntStateOf(0) }
     var urlCheckState by remember { mutableStateOf<UrlCheckState?>(null) }
+    var communityFlagState by remember { mutableStateOf<CommunityFlagState?>(null) }
+    var isReportingQr by remember { mutableStateOf(false) }
+    var isSavingQr by remember { mutableStateOf(false) }
+    var selectedTab by remember { mutableStateOf(HomeTab.HOME) }
     var recentScans by remember { mutableStateOf<List<RecentScanItem>>(emptyList()) }
+    var historyItems by remember { mutableStateOf<List<ScanHistoryItem>>(emptyList()) }
+    var savedItems by remember { mutableStateOf<List<SavedQrItem>>(emptyList()) }
+    var userReports by remember { mutableStateOf<List<UserReportItem>>(emptyList()) }
+    val currentUid = FirebaseAuth.getInstance().currentUser?.uid
+    val appScope = rememberCoroutineScope()
+
+    LaunchedEffect(currentUid) {
+        if (currentUid == null) {
+            historyItems = emptyList()
+            savedItems = emptyList()
+            userReports = emptyList()
+        } else {
+            launch { historyItems = UserQrRepository.loadScanHistory() }
+            launch { savedItems = UserQrRepository.loadSavedQrs() }
+            launch { userReports = UserQrRepository.loadUserReports() }
+        }
+    }
     var isFlashlightOn by remember { mutableStateOf(false) }
     var statusMessage by remember { mutableStateOf<String?>(null) }
     var permissionGranted by remember {
@@ -322,6 +344,7 @@ fun QRScannerApp(
         val text = decodedText
         if (text == null) {
             urlCheckState = null
+            communityFlagState = null
             return@LaunchedEffect
         }
         val currentScanId = scanCounter
@@ -332,6 +355,7 @@ fun QRScannerApp(
             UrlCheckState.Loading
         }
         urlCheckState = initialState
+        communityFlagState = CommunityFlagState.Loading
         recentScans = listOf(
             RecentScanItem(
                 id = currentScanId,
@@ -340,11 +364,65 @@ fun QRScannerApp(
             )
         ) + recentScans.filterNot { it.id == currentScanId }
 
+        val normalized = normalizeQrContent(text)
+        val contentHash = hashNormalizedQrContent(normalized)
+        var latestUrlState: UrlCheckState = initialState
+        var latestFlagged = false
+        var historyDocId: String? = null
+
+        if (currentUid != null) {
+            val localId = "local-$currentScanId"
+            historyItems = listOf(
+                ScanHistoryItem(
+                    id = localId,
+                    content = text,
+                    normalizedContent = normalized,
+                    contentHash = contentHash,
+                    safetyStatus = toSafetyStatusCode(initialState),
+                    communityFlagged = false,
+                    scannedAtMillis = System.currentTimeMillis()
+                )
+            ) + historyItems
+            historyDocId = UserQrRepository.addScanHistory(text, initialState, false)
+            if (historyDocId != null) {
+                historyItems = historyItems.map { item ->
+                    if (item.id == localId) item.copy(id = historyDocId) else item
+                }
+            }
+        }
+
+        launch {
+            val flagResult = QrReportRepository.checkIfReported(text)
+            communityFlagState = flagResult
+            if (flagResult == CommunityFlagState.Flagged) {
+                latestFlagged = true
+                recentScans = recentScans.map { item ->
+                    if (item.id == currentScanId) item.copy(isCommunityFlagged = true) else item
+                }
+                historyDocId?.let { docId ->
+                    historyItems = historyItems.map { item ->
+                        if (item.id == docId) item.copy(communityFlagged = true) else item
+                    }
+                    UserQrRepository.updateScanHistoryStatus(docId, latestUrlState, true)
+                }
+            }
+        }
+
         if (validUrl != null) {
-            val resultState = checkUrlSafety(validUrl)
-            urlCheckState = resultState
-            recentScans = recentScans.map { item ->
-                if (item.id == currentScanId) item.copy(urlCheckState = resultState) else item
+            launch {
+                val resultState = checkUrlSafety(validUrl)
+                latestUrlState = resultState
+                urlCheckState = resultState
+                recentScans = recentScans.map { item ->
+                    if (item.id == currentScanId) item.copy(urlCheckState = resultState) else item
+                }
+                historyDocId?.let { docId ->
+                    val statusCode = toSafetyStatusCode(resultState)
+                    historyItems = historyItems.map { item ->
+                        if (item.id == docId) item.copy(safetyStatus = statusCode) else item
+                    }
+                    UserQrRepository.updateScanHistoryStatus(docId, resultState, latestFlagged)
+                }
             }
         }
     }
@@ -368,7 +446,9 @@ fun QRScannerApp(
 
         showSettings -> SettingsScreen(
             currentUser = FirebaseAuth.getInstance().currentUser,
-            flaggedScans = recentScans.filter { it.urlCheckState is UrlCheckState.KnownThreat },
+            flaggedScans = recentScans.filter {
+                it.urlCheckState is UrlCheckState.KnownThreat || it.isCommunityFlagged
+            },
             isDarkTheme = isDarkTheme,
             onThemeSelected = onThemeSelected,
             onBackClick = { showSettings = false },
@@ -378,13 +458,80 @@ fun QRScannerApp(
             }
         )
 
-        else -> HomeScreen(
-            decodedText = decodedText,
-            urlCheckState = urlCheckState,
-            recentScans = recentScans,
-            isFlashlightOn = isFlashlightOn,
-            statusMessage = statusMessage,
-            onStatusMessageShown = { statusMessage = null },
+        else -> {
+            val currentContentHash = decodedText?.let { hashNormalizedQrContent(normalizeQrContent(it)) }
+            val isCurrentScanSaved = currentContentHash != null &&
+                savedItems.any { it.contentHash == currentContentHash }
+
+            HomeScreen(
+                decodedText = decodedText,
+                urlCheckState = urlCheckState,
+                communityFlagState = communityFlagState,
+                recentScans = recentScans,
+                selectedTab = selectedTab,
+                onTabSelected = { tab -> selectedTab = tab },
+                isSignedInUser = currentUid != null,
+                historyItems = historyItems,
+                savedItems = savedItems,
+                userReports = userReports,
+                isCurrentScanSaved = isCurrentScanSaved,
+                isSavingQr = isSavingQr,
+                onSaveQrWithNoteClick = { note ->
+                    val contentToSave = decodedText ?: return@HomeScreen
+                    if (currentUid == null) {
+                        statusMessage = "Sign in with Google to save QR codes."
+                        return@HomeScreen
+                    }
+                    if (isSavingQr) return@HomeScreen
+                    isSavingQr = true
+                    appScope.launch {
+                        val result = UserQrRepository.saveQr(
+                            rawContent = contentToSave,
+                            urlCheckState = urlCheckState,
+                            communityFlagged = communityFlagState == CommunityFlagState.Flagged,
+                            rawNote = note
+                        )
+                        isSavingQr = false
+                        result.onSuccess { saved ->
+                            savedItems = listOf(saved) + savedItems.filterNot {
+                                it.contentHash == saved.contentHash
+                            }
+                            statusMessage = "Saved"
+                        }.onFailure { err ->
+                            statusMessage = err.localizedMessage ?: "Could not save QR code."
+                        }
+                    }
+                },
+                onUnsaveCurrentClick = {
+                    val targetHash = currentContentHash ?: return@HomeScreen
+                    if (isSavingQr) return@HomeScreen
+                    isSavingQr = true
+                    appScope.launch {
+                        val result = UserQrRepository.unsaveQr(targetHash)
+                        isSavingQr = false
+                        result.onSuccess {
+                            savedItems = savedItems.filterNot { it.contentHash == targetHash }
+                            statusMessage = "Removed from Saved."
+                        }.onFailure { err ->
+                            statusMessage = err.localizedMessage ?: "Could not unsave QR code."
+                        }
+                    }
+                },
+                onUnsaveItemClick = { item ->
+                    appScope.launch {
+                        val result = UserQrRepository.unsaveQr(item.contentHash)
+                        result.onSuccess {
+                            savedItems = savedItems.filterNot { it.contentHash == item.contentHash }
+                            statusMessage = "Removed from Saved."
+                        }.onFailure { err ->
+                            statusMessage = err.localizedMessage ?: "Could not remove saved item."
+                        }
+                    }
+                },
+                isFlashlightOn = isFlashlightOn,
+                isReportingQr = isReportingQr,
+                statusMessage = statusMessage,
+                onStatusMessageShown = { statusMessage = null },
             onScanClick = {
                 if (permissionGranted) {
                     scanning = true
@@ -395,6 +542,7 @@ fun QRScannerApp(
             onScanAgain = {
                 decodedText = null
                 urlCheckState = null
+                communityFlagState = null
                 if (permissionGranted) {
                     scanning = true
                 } else {
@@ -419,9 +567,60 @@ fun QRScannerApp(
                     PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
                 )
             },
-            onSettingsClick = { showSettings = true },
-            onSignOutClick = onSignOut
-        )
+            onReportQrClick = { note ->
+                val contentToReport = decodedText
+                if (contentToReport == null) {
+                    statusMessage = "Scan a QR code first to report it."
+                    return@HomeScreen
+                }
+                if (isReportingQr) return@HomeScreen
+                isReportingQr = true
+                val targetScanId = scanCounter
+                appScope.launch {
+                    val result = QrReportRepository.reportQrContent(contentToReport)
+                    when (result) {
+                        ReportSubmitResult.Reported -> {
+                            communityFlagState = CommunityFlagState.Flagged
+                            recentScans = recentScans.map { item ->
+                                if (item.id == targetScanId) item.copy(isCommunityFlagged = true) else item
+                            }
+                            UserQrRepository.saveUserReport(contentToReport, note)
+                                .onSuccess { report ->
+                                    userReports = listOf(report) + userReports.filterNot {
+                                        it.contentHash == report.contentHash
+                                    }
+                                }
+                            statusMessage = "QR code reported and flagged."
+                        }
+                        ReportSubmitResult.AlreadyReported -> {
+                            communityFlagState = CommunityFlagState.Flagged
+                            recentScans = recentScans.map { item ->
+                                if (item.id == targetScanId) item.copy(isCommunityFlagged = true) else item
+                            }
+                            if (!note.isNullOrBlank()) {
+                                UserQrRepository.saveUserReport(contentToReport, note)
+                                    .onSuccess { report ->
+                                        userReports = listOf(report) + userReports.filterNot {
+                                            it.contentHash == report.contentHash
+                                        }
+                                    }
+                            }
+                            statusMessage = "This QR code was already reported."
+                        }
+                        ReportSubmitResult.NotSignedIn -> {
+                            statusMessage = "Sign in with Google to report a QR code."
+                        }
+                        is ReportSubmitResult.Error -> {
+                            statusMessage = result.message
+                        }
+                    }
+                    isReportingQr = false
+                }
+            },
+                onSettingsClick = { showSettings = true },
+                onSignOutClick = onSignOut
+            )
+        }
     }
 }
 
