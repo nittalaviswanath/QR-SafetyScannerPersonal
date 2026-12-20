@@ -1,10 +1,13 @@
 package com.example.qrsafetyscanner
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,17 +26,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -52,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -88,19 +86,19 @@ private val HomePrimaryButtonBg: Color
     @Composable get() = Color(0xFF1D4ED8)
 
 private val HomeSurfaceBg: Color
-    @Composable get() = if (isDarkHome) Color(0xFF0F172A) else Color(0xFFF8FAFC)
+    @Composable get() = if (isDarkHome) Color(0xFF0B1120) else Color(0xFFF6F8FC)
 
 private val HomeCardBg: Color
-    @Composable get() = if (isDarkHome) Color(0xFF1E293B) else Color.White
+    @Composable get() = glassCardColor()
 
 private val HomeBorder: Color
-    @Composable get() = if (isDarkHome) Color(0xFF334155) else Color(0xFFE2E8F0)
+    @Composable get() = glassBorderColor()
 
 private val HomeTextPrimary: Color
-    @Composable get() = if (isDarkHome) Color(0xFFF8FAFC) else Color(0xFF111827)
+    @Composable get() = if (isDarkHome) Color(0xFFF8FAFC) else Color(0xFF0F172A)
 
 private val HomeTextSecondary: Color
-    @Composable get() = if (isDarkHome) Color(0xFF94A3B8) else Color(0xFF6B7280)
+    @Composable get() = if (isDarkHome) Color(0xFFCBD5E1) else Color(0xFF475569)
 
 private val HomeInactiveBg: Color
     @Composable get() = if (isDarkHome) Color(0xFF1E293B) else Color(0xFFF1F5F9)
@@ -200,32 +198,33 @@ fun HomeScreen(
         }
     }
 
-    Scaffold(
-        modifier = Modifier.fillMaxSize(),
-        containerColor = HomeSurfaceBg,
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-        topBar = {
-            HomeTopBar(
-                isFlashlightOn = isFlashlightOn,
-                onFlashlightClick = onFlashlightClick,
-                onSettingsClick = onSettingsClick
-            )
-        },
-        bottomBar = {
-            HomeBottomNavigation(
-                selectedTab = selectedTab,
-                onTabSelected = onTabSelected
-            )
-        }
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp)
-        ) {
+    GlassBackdrop {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = Color.Transparent,
+            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
+            topBar = {
+                HomeTopBar(
+                    isFlashlightOn = isFlashlightOn,
+                    onFlashlightClick = onFlashlightClick,
+                    onSettingsClick = onSettingsClick
+                )
+            },
+            bottomBar = {
+                HomeBottomNavigation(
+                    selectedTab = selectedTab,
+                    onTabSelected = onTabSelected
+                )
+            }
+        ) { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)
+            ) {
             when (selectedTab) {
                 HomeTab.HOME -> {
                     CentralScanSection(
@@ -272,15 +271,17 @@ fun HomeScreen(
                     )
                 }
 
-                HomeTab.SAVED -> {
-                    SavedTabContent(
-                        isSignedInUser = isSignedInUser,
-                        savedItems = savedItems,
-                        onUnsaveClick = onUnsaveItemClick
-                    )
-                }
+            HomeTab.SAVED -> {
+                SavedTabContent(
+                    isSignedInUser = isSignedInUser,
+                    savedItems = savedItems,
+                    onUnsaveClick = onUnsaveItemClick
+                )
             }
         }
+        Spacer(modifier = Modifier.height(92.dp))
+    }
+    }
     }
 
     noteDialogMode?.let { mode ->
@@ -368,8 +369,8 @@ private fun HomeTopBar(
     onSettingsClick: () -> Unit
 ) {
     Surface(
-        color = HomeCardBg,
-        shadowElevation = 2.dp
+        color = glassBarColor(),
+        shadowElevation = 4.dp
     ) {
         Column(
             modifier = Modifier
@@ -379,7 +380,7 @@ private fun HomeTopBar(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -389,8 +390,8 @@ private fun HomeTopBar(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .background(
                                 Brush.linearGradient(
                                     colors = listOf(HomeHeaderTop, HomeHeaderBottom)
@@ -404,56 +405,99 @@ private fun HomeTopBar(
                         )
                     }
                     Text(
-                        text = "ScanIQ",
+                        text = "ScanQr",
                         color = HomeTextPrimary,
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold
                     )
                 }
 
+                val isDark = isDarkGlassTheme()
+                val topCapsuleBrush = if (isDark) {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF334155).copy(alpha = 0.82f),
+                            Color(0xFF1E293B).copy(alpha = 0.78f)
+                        )
+                    )
+                } else {
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xFF9AA5B4).copy(alpha = 0.56f),
+                            Color(0xFF6B7785).copy(alpha = 0.52f)
+                        )
+                    )
+                }
+                val topCapsuleRim = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = if (isDark) 0.35f else 0.88f),
+                        Color.White.copy(alpha = if (isDark) 0.12f else 0.28f)
+                    )
+                )
+                val activeTopPillBrush = Brush.verticalGradient(
+                    listOf(
+                        Color.White.copy(alpha = 0.94f),
+                        Color(0xFFDDE6F2).copy(alpha = 0.88f)
+                    )
+                )
+
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Surface(
+                    Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onFlashlightClick),
-                        shape = RoundedCornerShape(10.dp),
-                        color = if (isFlashlightOn) HomeAccentTintBg else HomeCardBg,
-                        border = BorderStroke(
-                            1.dp,
-                            if (isFlashlightOn) HomeBrandBlue else HomeBorder
-                        )
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            FlashlightIcon(
-                                modifier = Modifier.size(18.dp),
-                                color = if (isFlashlightOn) HomeBrandBlue else HomeTextPrimary
+                            .size(40.dp)
+                            .shadow(
+                                elevation = 10.dp,
+                                shape = CircleShape,
+                                ambientColor = Color.Black.copy(alpha = 0.16f),
+                                spotColor = Color.Black.copy(alpha = 0.16f)
                             )
-                        }
+                            .clip(CircleShape)
+                            .background(if (isFlashlightOn) activeTopPillBrush else topCapsuleBrush)
+                            .border(
+                                width = 1.dp,
+                                brush = if (isFlashlightOn) {
+                                    Brush.verticalGradient(listOf(Color.White, Color.White))
+                                } else {
+                                    topCapsuleRim
+                                },
+                                shape = CircleShape
+                            )
+                            .clickable(onClick = onFlashlightClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        FlashlightIcon(
+                            modifier = Modifier.size(18.dp),
+                            color = if (isFlashlightOn) Color(0xFF1D6CE0)
+                            else Color.White.copy(alpha = 0.92f)
+                        )
                     }
 
-                    Surface(
+                    Box(
                         modifier = Modifier
-                            .size(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .clickable(onClick = onSettingsClick),
-                        shape = RoundedCornerShape(10.dp),
-                        color = HomeCardBg,
-                        border = BorderStroke(1.dp, HomeBorder)
-                    ) {
-                        Box(contentAlignment = Alignment.Center) {
-                            SettingsGearIcon(
-                                modifier = Modifier.size(18.dp),
-                                color = HomeTextPrimary
+                            .size(40.dp)
+                            .shadow(
+                                elevation = 10.dp,
+                                shape = CircleShape,
+                                ambientColor = Color.Black.copy(alpha = 0.16f),
+                                spotColor = Color.Black.copy(alpha = 0.16f)
                             )
-                        }
+                            .clip(CircleShape)
+                            .background(topCapsuleBrush)
+                            .border(1.dp, topCapsuleRim, CircleShape)
+                            .clickable(onClick = onSettingsClick),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SettingsGearIcon(
+                            modifier = Modifier.size(18.dp),
+                            color = Color.White.copy(alpha = 0.92f)
+                        )
                     }
                 }
             }
-            HorizontalDivider(thickness = 1.dp, color = HomeBorder)
+            HorizontalDivider(thickness = 1.dp, color = glassSubtleBorderColor())
         }
     }
 }
@@ -490,26 +534,24 @@ private fun CentralScanSection(
     onScanClick: () -> Unit,
     onScanAgain: () -> Unit
 ) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = HomeCardBg),
-        border = BorderStroke(1.dp, HomeBorder),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+        cornerRadius = 24.dp,
+        shadowElevation = 12.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             if (decodedText == null) {
                 Box(
                     modifier = Modifier
-                        .size(148.dp)
-                        .clip(RoundedCornerShape(20.dp))
-                        .background(Color(0xFFEFF6FF))
-                        .border(1.dp, Color(0xFFBFDBFE), RoundedCornerShape(20.dp)),
+                        .size(152.dp)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(HomeAccentTintBg.copy(alpha = 0.72f))
+                        .border(1.dp, HomeAccentTintBorder, RoundedCornerShape(24.dp)),
                     contentAlignment = Alignment.Center
                 ) {
                     ViewfinderQrIcon(
@@ -538,16 +580,10 @@ private fun CentralScanSection(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Button(
+                GlassPillButton(
                     onClick = onScanClick,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HomeBrandBlue,
-                        contentColor = Color.White
-                    )
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = HomePrimaryButtonBg
                 ) {
                     Text(
                         text = "Scan QR Code",
@@ -702,16 +738,11 @@ private fun CentralScanSection(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                Button(
+                GlassPillButton(
                     onClick = onScanAgain,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = HomeBrandBlue,
-                        contentColor = Color.White
-                    )
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = HomePrimaryButtonBg,
+                    height = 50.dp
                 ) {
                     Text(
                         text = "Scan another",
@@ -722,21 +753,13 @@ private fun CentralScanSection(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                OutlinedButton(
+                GlassOutlinedPillButton(
                     onClick = onToggleSaveQrClick,
                     enabled = !isSavingQr,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isCurrentScanSaved) HomeBrandBlue else HomeBorder
-                    ),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = if (isCurrentScanSaved) HomeAccentTintBg else HomeCardBg,
-                        contentColor = if (isCurrentScanSaved) HomeBrandBlue else HomeTextPrimary
-                    )
+                    modifier = Modifier.fillMaxWidth(),
+                    containerColor = if (isCurrentScanSaved) HomeAccentTintBg else HomeCardBg,
+                    contentColor = if (isCurrentScanSaved) HomeBrandBlue else HomeTextPrimary,
+                    borderColor = if (isCurrentScanSaved) HomeBrandBlue else glassSubtleBorderColor()
                 ) {
                     if (isSavingQr) {
                         CircularProgressIndicator(
@@ -795,19 +818,18 @@ private fun QuickActionsSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Surface(
+            GlassCard(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable(onClick = onScanPhotoClick),
-                shape = RoundedCornerShape(14.dp),
-                color = HomeCardBg,
-                border = BorderStroke(1.dp, HomeBorder)
+                cornerRadius = 18.dp,
+                shadowElevation = 6.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -826,19 +848,18 @@ private fun QuickActionsSection(
                 }
             }
 
-            Surface(
+            GlassCard(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(RoundedCornerShape(18.dp))
                     .clickable(enabled = !isReportingQr, onClick = onReportQrClick),
-                shape = RoundedCornerShape(14.dp),
-                color = HomeCardBg,
-                border = BorderStroke(1.dp, HomeBorder)
+                cornerRadius = 18.dp,
+                shadowElevation = 6.dp
             ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp, vertical = 14.dp),
+                        .padding(horizontal = 16.dp, vertical = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -936,16 +957,15 @@ private fun RecentScansSection(recentScans: List<RecentScanItem>) {
         )
 
         if (recentScans.isEmpty()) {
-            Card(
+            GlassCard(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(14.dp),
-                colors = CardDefaults.cardColors(containerColor = HomeCardBg),
-                border = BorderStroke(1.dp, HomeBorder)
+                cornerRadius = 18.dp,
+                shadowElevation = 6.dp
             ) {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(18.dp),
+                        .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -984,16 +1004,15 @@ private fun RecentScanRow(item: RecentScanItem) {
         else -> Triple("Text", NeutralBadgeBg, NeutralBadgeText)
     }
 
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = HomeCardBg),
-        border = BorderStroke(1.dp, HomeBorder)
+        cornerRadius = 18.dp,
+        shadowElevation = 6.dp
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -1136,16 +1155,15 @@ private fun SavedTabContent(
 
 @Composable
 private fun EmptyTabCard(title: String, subtitle: String) {
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = HomeCardBg),
-        border = BorderStroke(1.dp, HomeBorder)
+        cornerRadius = 20.dp,
+        shadowElevation = 8.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(22.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -1189,16 +1207,15 @@ private fun PersistedQrItemCard(
         }
     }
 
-    Card(
+    GlassCard(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = HomeCardBg),
-        border = BorderStroke(1.dp, HomeBorder)
+        cornerRadius = 18.dp,
+        shadowElevation = 6.dp
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (!note.isNullOrBlank()) {
@@ -1292,71 +1309,155 @@ private fun HomeBottomNavigation(
     selectedTab: HomeTab,
     onTabSelected: (HomeTab) -> Unit
 ) {
-    NavigationBar(
-        modifier = Modifier.navigationBarsPadding(),
-        containerColor = HomeCardBg,
-        tonalElevation = 0.dp
+    val isDark = isDarkGlassTheme()
+    val islandShadow = if (isDark) {
+        Color.Black.copy(alpha = 0.50f)
+    } else {
+        Color(0xFF0F172A).copy(alpha = 0.18f)
+    }
+    val outerCapsuleBrush = if (isDark) {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF334155).copy(alpha = 0.84f),
+                Color(0xFF1E293B).copy(alpha = 0.80f)
+            )
+        )
+    } else {
+        Brush.verticalGradient(
+            listOf(
+                Color(0xFF9AA5B4).copy(alpha = 0.62f),
+                Color(0xFF6B7785).copy(alpha = 0.58f)
+            )
+        )
+    }
+    val outerRimBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = if (isDark) 0.35f else 0.90f),
+            Color.White.copy(alpha = if (isDark) 0.12f else 0.25f)
+        )
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        contentAlignment = Alignment.Center
     ) {
-        val navColors = NavigationBarItemDefaults.colors(
-            selectedIconColor = HomeBrandBlue,
-            selectedTextColor = HomeBrandBlue,
-            unselectedIconColor = HomeInactiveText,
-            unselectedTextColor = HomeInactiveText,
-            indicatorColor = HomeAccentTintBg
-        )
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(
+                    elevation = 18.dp,
+                    shape = CircleShape,
+                    ambientColor = islandShadow,
+                    spotColor = islandShadow
+                )
+                .clip(CircleShape)
+                .background(outerCapsuleBrush)
+                .border(1.dp, outerRimBrush, CircleShape)
+                .padding(5.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FloatingNavTabItem(
+                    label = "Home",
+                    selected = selectedTab == HomeTab.HOME,
+                    onClick = { onTabSelected(HomeTab.HOME) },
+                    modifier = Modifier.weight(1f),
+                    icon = { color, selected ->
+                        HomeNavIcon(
+                            modifier = Modifier.size(22.dp),
+                            color = color,
+                            filled = selected
+                        )
+                    }
+                )
+                FloatingNavTabItem(
+                    label = "History",
+                    selected = selectedTab == HomeTab.HISTORY,
+                    onClick = { onTabSelected(HomeTab.HISTORY) },
+                    modifier = Modifier.weight(1f),
+                    icon = { color, _ ->
+                        HistoryNavIcon(modifier = Modifier.size(22.dp), color = color)
+                    }
+                )
+                FloatingNavTabItem(
+                    label = "Saved",
+                    selected = selectedTab == HomeTab.SAVED,
+                    onClick = { onTabSelected(HomeTab.SAVED) },
+                    modifier = Modifier.weight(1f),
+                    icon = { color, selected ->
+                        BookmarkNavIcon(
+                            modifier = Modifier.size(22.dp),
+                            color = color,
+                            filled = selected
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
 
-        NavigationBarItem(
-            selected = selectedTab == HomeTab.HOME,
-            onClick = { onTabSelected(HomeTab.HOME) },
-            icon = {
-                HomeNavIcon(
-                    modifier = Modifier.size(22.dp),
-                    color = if (selectedTab == HomeTab.HOME) HomeBrandBlue else HomeInactiveText
-                )
-            },
-            label = {
-                Text(
-                    text = "Home",
-                    fontWeight = if (selectedTab == HomeTab.HOME) FontWeight.Bold else FontWeight.Normal
-                )
-            },
-            colors = navColors
+@Composable
+private fun FloatingNavTabItem(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    icon: @Composable (Color, Boolean) -> Unit
+) {
+    val activeBlue = Color(0xFF1D6CE0)
+    val contentColor by animateColorAsState(
+        targetValue = if (selected) activeBlue else Color.White.copy(alpha = 0.88f),
+        animationSpec = tween(durationMillis = 180),
+        label = "navContentColor"
+    )
+    val activePillBrush = Brush.verticalGradient(
+        listOf(
+            Color.White.copy(alpha = 0.94f),
+            Color(0xFFDDE6F2).copy(alpha = 0.88f)
         )
+    )
 
-        NavigationBarItem(
-            selected = selectedTab == HomeTab.HISTORY,
-            onClick = { onTabSelected(HomeTab.HISTORY) },
-            icon = {
-                HistoryNavIcon(
-                    modifier = Modifier.size(22.dp),
-                    color = if (selectedTab == HomeTab.HISTORY) HomeBrandBlue else HomeInactiveText
-                )
-            },
-            label = {
-                Text(
-                    text = "History",
-                    fontWeight = if (selectedTab == HomeTab.HISTORY) FontWeight.Bold else FontWeight.Normal
-                )
-            },
-            colors = navColors
-        )
-
-        NavigationBarItem(
-            selected = selectedTab == HomeTab.SAVED,
-            onClick = { onTabSelected(HomeTab.SAVED) },
-            icon = {
-                BookmarkNavIcon(
-                    modifier = Modifier.size(22.dp),
-                    color = if (selectedTab == HomeTab.SAVED) HomeBrandBlue else HomeInactiveText
-                )
-            },
-            label = {
-                Text(
-                    text = "Saved",
-                    fontWeight = if (selectedTab == HomeTab.SAVED) FontWeight.Bold else FontWeight.Normal
-                )
-            },
-            colors = navColors
+    Column(
+        modifier = modifier
+            .then(
+                if (selected) {
+                    Modifier
+                        .shadow(
+                            elevation = 8.dp,
+                            shape = CircleShape,
+                            ambientColor = Color.White.copy(alpha = 0.45f),
+                            spotColor = Color.Black.copy(alpha = 0.16f)
+                        )
+                        .clip(CircleShape)
+                        .background(activePillBrush)
+                        .border(1.dp, Color.White.copy(alpha = 0.95f), CircleShape)
+                } else {
+                    Modifier.clip(CircleShape)
+                }
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(3.dp)
+    ) {
+        icon(contentColor, selected)
+        Text(
+            text = label,
+            color = contentColor,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            maxLines = 1
         )
     }
 }
@@ -1555,7 +1656,11 @@ private fun ViewfinderQrIcon(modifier: Modifier = Modifier, color: Color = HomeB
 }
 
 @Composable
-private fun HomeNavIcon(modifier: Modifier = Modifier, color: Color) {
+private fun HomeNavIcon(
+    modifier: Modifier = Modifier,
+    color: Color,
+    filled: Boolean = false
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1572,7 +1677,12 @@ private fun HomeNavIcon(modifier: Modifier = Modifier, color: Color) {
             lineTo(w * 0.14f, h * 0.86f)
             close()
         }
-        drawPath(path = house, color = color, style = stroke)
+        if (filled) {
+            drawPath(path = house, color = color)
+            drawPath(path = house, color = color, style = stroke)
+        } else {
+            drawPath(path = house, color = color, style = stroke)
+        }
     }
 }
 
@@ -1617,7 +1727,11 @@ private fun HistoryNavIcon(modifier: Modifier = Modifier, color: Color) {
 }
 
 @Composable
-private fun BookmarkNavIcon(modifier: Modifier = Modifier, color: Color) {
+private fun BookmarkNavIcon(
+    modifier: Modifier = Modifier,
+    color: Color,
+    filled: Boolean = false
+) {
     Canvas(modifier = modifier) {
         val w = size.width
         val h = size.height
@@ -1630,7 +1744,11 @@ private fun BookmarkNavIcon(modifier: Modifier = Modifier, color: Color) {
             lineTo(w * 0.24f, h * 0.86f)
             close()
         }
-        drawPath(path = ribbon, color = color, style = stroke)
+        if (filled) {
+            drawPath(path = ribbon, color = color)
+        } else {
+            drawPath(path = ribbon, color = color, style = stroke)
+        }
     }
 }
 
