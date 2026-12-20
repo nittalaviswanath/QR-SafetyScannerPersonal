@@ -18,6 +18,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 API_KEY_ENV_VAR = "GOOGLE_SAFE_BROWSING_API_KEY"
 SAFE_BROWSING_URLS_SEARCH_ENDPOINT = "https://safebrowsing.googleapis.com/v5alpha1/urls:search"
+CHECK_PATHS = ("/check", "/api/check")
 REQUEST_TIMEOUT_SECONDS = 10
 MAX_REQUEST_BODY_BYTES = 16 * 1024
 
@@ -245,7 +246,7 @@ class SafeBrowsingRequestHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         path = urlsplit(self.path).path
-        if path != "/check":
+        if path not in CHECK_PATHS:
             self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
             return
 
@@ -274,7 +275,7 @@ class SafeBrowsingRequestHandler(BaseHTTPRequestHandler):
 
     def _handle_unsupported_method(self) -> None:
         path = urlsplit(self.path).path
-        if path == "/check":
+        if path in CHECK_PATHS:
             self._send_json(
                 HTTPStatus.METHOD_NOT_ALLOWED,
                 {"error": "Method not allowed. Use POST /check."},

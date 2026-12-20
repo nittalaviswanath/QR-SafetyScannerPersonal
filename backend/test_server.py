@@ -272,6 +272,19 @@ class CheckEndpointTests(unittest.TestCase):
         self.assertEqual(status, HTTPStatus.NOT_FOUND)
         self.assertIn("error", body)
 
+    def test_api_check_path_and_vercel_handler(self) -> None:
+        from api.check import handler as vercel_handler
+
+        self.assertTrue(issubclass(vercel_handler, SafeBrowsingRequestHandler))
+        with patch.dict(os.environ, {API_KEY_ENV_VAR: "test-key"}, clear=True):
+            with patch("server.urlopen", return_value=_FakeHTTPResponse({})):
+                status, body = self._post_check(
+                    json.dumps({"url": "https://example.com"}).encode("utf-8"),
+                    path="/api/check",
+                )
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(body, {"match": False, "threatTypes": []})
+
 
 if __name__ == "__main__":
     unittest.main()

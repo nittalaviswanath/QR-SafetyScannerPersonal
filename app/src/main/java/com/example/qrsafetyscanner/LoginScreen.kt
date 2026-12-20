@@ -110,12 +110,6 @@ private enum class ForgotPasswordStep {
     RESET_PASSWORD
 }
 
-private data class LocalAccount(
-    val name: String,
-    val email: String,
-    val password: String
-)
-
 private data class DialogMessage(
     val title: String,
     val body: String
@@ -127,23 +121,14 @@ fun LoginScreen(
     isLoading: Boolean = false,
     isGoogleLoading: Boolean = false,
     errorMessage: String? = null,
+    onClearError: () -> Unit = {},
     onSignInClick: (String, String) -> Unit = { _, _ -> },
+    onCreateAccountSubmit: (String, String, String) -> Unit = { _, _, _ -> },
     onGoogleClick: () -> Unit = {},
     onDebugSkipClick: (() -> Unit)? = null,
     onForgotPasswordClick: () -> Unit = {},
     onCreateAccountClick: () -> Unit = {}
 ) {
-    // Local in-memory accounts (replace with real backend / Firebase later)
-    val accounts = remember {
-        mutableStateMapOf(
-            "test@example.com" to LocalAccount(
-                name = "Demo User",
-                email = "test@example.com",
-                password = "123456"
-            )
-        )
-    }
-
     var currentPage by rememberSaveable { mutableStateOf(AuthPage.SIGN_IN) }
     var forgotStep by rememberSaveable { mutableStateOf(ForgotPasswordStep.ENTER_EMAIL) }
     var internalLoading by rememberSaveable { mutableStateOf(false) }
@@ -207,33 +192,7 @@ fun LoginScreen(
                     onSubmitCredentials = { email, password ->
                         dismissKeyboard()
                         signInNotice = null
-                        internalLoading = true
-                        scope.launch {
-                            delay(650)
-                            internalLoading = false
-                            val account = accounts[email.lowercase()]
-                            if (account != null && account.password == password) {
-                                onSignInClick(email, password)
-                                dialogMessage = DialogMessage(
-                                    title = "Signed in!",
-                                    body = "Welcome, ${account.name}!\nYour login screen is working. The home page can be connected here later."
-                                )
-                            }
-                        }
-                    },
-                    validateAccountError = { email, password ->
-                        val account = accounts[email.lowercase()]
-                        when {
-                            account == null -> Pair(
-                                "No account found for this email. Tap Create account.",
-                                null
-                            )
-                            account.password != password -> Pair(
-                                null,
-                                "Incorrect password. Try again or tap Forgot password?"
-                            )
-                            else -> Pair(null, null)
-                        }
+                        onSignInClick(email, password)
                     },
                     onDismissKeyboard = { dismissKeyboard() },
                     onGoogleClick = {
@@ -244,6 +203,7 @@ fun LoginScreen(
                     onForgotPasswordClick = {
                         dismissKeyboard()
                         signInNotice = null
+                        onClearError()
                         forgotStep = ForgotPasswordStep.ENTER_EMAIL
                         onForgotPasswordClick()
                         currentPage = AuthPage.FORGOT_PASSWORD
@@ -251,6 +211,7 @@ fun LoginScreen(
                     onCreateAccountClick = {
                         dismissKeyboard()
                         signInNotice = null
+                        onClearError()
                         onCreateAccountClick()
                         currentPage = AuthPage.CREATE_ACCOUNT
                     }
@@ -258,26 +219,14 @@ fun LoginScreen(
 
                 AuthPage.CREATE_ACCOUNT -> CreateAccountForm(
                     isLoading = loading,
-                    emailExists = { email -> accounts.containsKey(email.lowercase()) },
+                    errorMessage = errorMessage,
                     onCreateAccount = { name, email, password ->
                         dismissKeyboard()
-                        internalLoading = true
-                        scope.launch {
-                            delay(650)
-                            internalLoading = false
-                            val key = email.lowercase()
-                            accounts[key] = LocalAccount(
-                                name = name,
-                                email = key,
-                                password = password
-                            )
-                            prefillEmail = key
-                            signInNotice = "Account created! Sign in with your email and password."
-                            currentPage = AuthPage.SIGN_IN
-                        }
+                        onCreateAccountSubmit(name, email, password)
                     },
                     onBackToSignIn = {
                         dismissKeyboard()
+                        onClearError()
                         currentPage = AuthPage.SIGN_IN
                     },
                     onDismissKeyboard = { dismissKeyboard() }
@@ -286,7 +235,7 @@ fun LoginScreen(
                 AuthPage.FORGOT_PASSWORD -> ForgotPasswordForm(
                     step = forgotStep,
                     isLoading = loading,
-                    emailExists = { email -> accounts.containsKey(email.lowercase()) },
+                    emailExists = { true },
                     onCodeSent = {
                         dismissKeyboard()
                         forgotStep = ForgotPasswordStep.RESET_PASSWORD
@@ -295,17 +244,13 @@ fun LoginScreen(
                         dismissKeyboard()
                         forgotStep = ForgotPasswordStep.ENTER_EMAIL
                     },
-                    onResetPassword = { email, newPassword ->
+                    onResetPassword = { email, _ ->
                         dismissKeyboard()
                         internalLoading = true
                         scope.launch {
                             delay(650)
                             internalLoading = false
                             val key = email.lowercase()
-                            val existing = accounts[key]
-                            if (existing != null) {
-                                accounts[key] = existing.copy(password = newPassword)
-                            }
                             prefillEmail = key
                             signInNotice = "Password updated! Sign in with your new password."
                             forgotStep = ForgotPasswordStep.ENTER_EMAIL
@@ -472,7 +417,6 @@ private fun ColumnScope.SignInForm(
     isGoogleLoading: Boolean,
     onDebugSkipClick: (() -> Unit)?,
     onSubmitCredentials: (String, String) -> Unit,
-    validateAccountError: (String, String) -> Pair<String?, String?>,
     onDismissKeyboard: () -> Unit,
     onGoogleClick: () -> Unit,
     onForgotPasswordClick: () -> Unit,
@@ -520,12 +464,9 @@ private fun ColumnScope.SignInForm(
                 password.isNotEmpty()
         if (!formatOk) return
 
-        val (mailErr, passErr) = validateAccountError(trimmedEmail, password)
-        emailServerError = mailErr
-        passwordServerError = passErr
-        if (mailErr == null && passErr == null) {
-            onSubmitCredentials(trimmedEmail, password)
-        }
+        emailServerError = null
+        passwordServerError = null
+        onSubmitCredentials(trimmedEmail, password)
     }
 
     Text(
@@ -740,7 +681,7 @@ private fun ColumnScope.SignInForm(
 @Composable
 private fun ColumnScope.CreateAccountForm(
     isLoading: Boolean,
-    emailExists: (String) -> Boolean,
+    errorMessage: String?,
     onCreateAccount: (name: String, email: String, password: String) -> Unit,
     onBackToSignIn: () -> Unit,
     onDismissKeyboard: () -> Unit
@@ -791,10 +732,7 @@ private fun ColumnScope.CreateAccountForm(
         val validConfirm = confirmPassword == password && confirmPassword.isNotEmpty()
         if (!validName || !validEmail || !validPassword || !validConfirm) return
 
-        if (emailExists(trimmedEmail)) {
-            duplicateEmailError = "An account with this email already exists."
-            return
-        }
+        duplicateEmailError = null
         onCreateAccount(trimmedName, trimmedEmail, password)
     }
 
@@ -814,6 +752,16 @@ private fun ColumnScope.CreateAccountForm(
         fontSize = 14.sp,
         fontFamily = FontFamily.Default
     )
+
+    if (errorMessage != null) {
+        Spacer(modifier = Modifier.height(14.dp))
+        StatusBanner(
+            text = errorMessage,
+            backgroundColor = Color(0xFFFEF2F2),
+            borderColor = Color(0xFFFCA5A5),
+            textColor = ErrorRed
+        )
+    }
 
     Spacer(modifier = Modifier.height(20.dp))
 
@@ -1585,6 +1533,124 @@ private fun EyeToggleIcon(
                 end = Offset(19.5f * sx, 19.5f * sy),
                 strokeWidth = 1.8f * minOf(sx, sy),
                 cap = StrokeCap.Round
+            )
+        }
+    }
+}
+
+@Composable
+fun CheckEmailVerificationScreen(
+    email: String?,
+    isChecking: Boolean,
+    isResending: Boolean,
+    resendCooldownSeconds: Int,
+    noticeMessage: String?,
+    errorMessage: String?,
+    onVerifiedClick: () -> Unit,
+    onResendClick: () -> Unit,
+    onBackToSignInClick: () -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.White)
+            .verticalScroll(rememberScrollState())
+    ) {
+        AuthHeader()
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .navigationBarsPadding()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 28.dp)
+        ) {
+            Text(
+                text = "Check your email",
+                color = TextPrimary,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Default
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = if (!email.isNullOrBlank()) {
+                    "We sent a verification link to $email. Open the link in your inbox, then tap below."
+                } else {
+                    "We sent a verification link to your email address. Open the link in your inbox, then tap below."
+                },
+                color = TextSecondary,
+                fontSize = 14.sp,
+                fontFamily = FontFamily.Default
+            )
+
+            if (noticeMessage != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                StatusBanner(
+                    text = noticeMessage,
+                    backgroundColor = SuccessBg,
+                    borderColor = SuccessBorder,
+                    textColor = SuccessText
+                )
+            }
+
+            if (errorMessage != null) {
+                Spacer(modifier = Modifier.height(14.dp))
+                StatusBanner(
+                    text = errorMessage,
+                    backgroundColor = Color(0xFFFEF2F2),
+                    borderColor = Color(0xFFFCA5A5),
+                    textColor = ErrorRed
+                )
+            }
+
+            Spacer(modifier = Modifier.height(22.dp))
+
+            PrimaryBlueButton(
+                text = "I’ve verified",
+                isLoading = isChecking,
+                onClick = onVerifiedClick
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            OutlinedButton(
+                onClick = onResendClick,
+                enabled = !isChecking && !isResending && resendCooldownSeconds <= 0,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(
+                    1.5.dp,
+                    if (resendCooldownSeconds > 0 || isResending) DividerColor else BrandBlue
+                ),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White,
+                    contentColor = BrandBlue
+                )
+            ) {
+                Text(
+                    text = when {
+                        isResending -> "Sending…"
+                        resendCooldownSeconds > 0 -> "Resend in ${resendCooldownSeconds}s"
+                        else -> "Resend verification email"
+                    },
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Default
+                )
+            }
+
+            Spacer(modifier = Modifier.height(20.dp))
+
+            FooterLinkRow(
+                prefix = "Wrong email? ",
+                actionText = "Back to sign in",
+                onActionClick = onBackToSignInClick
             )
         }
     }

@@ -62,11 +62,18 @@ import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
+import com.google.firebase.FirebaseNetworkException
 import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.FirebaseAuthInvalidCredentialsException
+import com.google.firebase.auth.FirebaseAuthInvalidUserException
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
+import com.google.firebase.auth.FirebaseAuthWeakPasswordException
 import com.google.firebase.auth.GoogleAuthProvider
+import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
 
@@ -95,14 +102,30 @@ fun QRSafetyScannerRoot(
     val activity = remember(context) { context.findActivity() }
     val scope = rememberCoroutineScope()
     val auth = remember { FirebaseAuth.getInstance() }
-    var isSignedIn by remember { mutableStateOf(auth.currentUser != null) }
+    var currentUser by remember { mutableStateOf(auth.currentUser) }
+    var isEmailVerified by remember { mutableStateOf(auth.currentUser?.isEmailVerified == true) }
     var debugBypassSignIn by remember { mutableStateOf(false) }
+    var isEmailLoading by remember { mutableStateOf(false) }
     var isGoogleLoading by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var isCheckingVerification by remember { mutableStateOf(false) }
+    var isResendingVerification by remember { mutableStateOf(false) }
+    var resendCooldownSeconds by remember { mutableIntStateOf(0) }
+    var verificationNotice by remember { mutableStateOf<String?>(null) }
+    var verificationError by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(resendCooldownSeconds) {
+        if (resendCooldownSeconds > 0) {
+            delay(1_000L)
+            resendCooldownSeconds -= 1
+        }
+    }
 
     DisposableEffect(auth) {
         val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
-            isSignedIn = firebaseAuth.currentUser != null
+            val user = firebaseAuth.currentUser
+            currentUser = user
+            isEmailVerified = user?.isEmailVerified == true
         }
         auth.addAuthStateListener(listener)
         onDispose {
@@ -110,23 +133,150 @@ fun QRSafetyScannerRoot(
         }
     }
 
-    if (isSignedIn || (BuildConfig.DEBUG && debugBypassSignIn)) {
+    val isGoogleUser = currentUser?.providerData?.any {
+        it.providerId == GoogleAuthProvider.PROVIDER_ID
+    } == true
+    val isAuthenticatedAndVerified = currentUser != null && (isEmailVerified || isGoogleUser)
+    val needsEmailVerification = currentUser != null && !isAuthenticatedAndVerified
+
+    if (isAuthenticatedAndVerified || (BuildConfig.DEBUG && debugBypassSignIn)) {
         QRScannerApp(
             isDarkTheme = isDarkTheme,
             onThemeSelected = onThemeSelected,
             onSignOut = {
                 auth.signOut()
                 debugBypassSignIn = false
-                isSignedIn = false
+                currentUser = null
+                isEmailVerified = false
+            }
+        )
+    } else if (needsEmailVerification) {
+        CheckEmailVerificationScreen(
+            email = currentUser?.email,
+            isChecking = isCheckingVerification,
+            isResending = isResendingVerification,
+            resendCooldownSeconds = resendCooldownSeconds,
+            noticeMessage = verificationNotice,
+            errorMessage = verificationError,
+            onVerifiedClick = {
+                val user = auth.currentUser ?: return@CheckEmailVerificationScreen
+                if (isCheckingVerification || isResendingVerification) return@CheckEmailVerificationScreen
+                verificationError = null
+                verificationNotice = null
+                isCheckingVerification = true
+                user.reload()
+                    .addOnSuccessListener {
+                        isCheckingVerification = false
+                        val reloaded = auth.currentUser
+                        currentUser = reloaded
+                        val verified = reloaded?.isEmailVerified == true
+                        isEmailVerified = verified
+                        if (!verified) {
+                            verificationError =
+                                "Your email is not verified yet. Open the link in your inbox and try again."
+                        }
+                    }
+                    .addOnFailureListener { exception ->
+                        isCheckingVerification = false
+                        verificationError = formatFirebaseAuthError(exception)
+                    }
+            },
+            onResendClick = {
+                val user = auth.currentUser ?: return@CheckEmailVerificationScreen
+                if (isCheckingVerification || isResendingVerification || resendCooldownSeconds > 0) {
+                    return@CheckEmailVerificationScreen
+                }
+                verificationError = null
+                verificationNotice = null
+                isResendingVerification = true
+                user.sendEmailVerification()
+                    .addOnSuccessListener {
+                        isResendingVerification = false
+                        resendCooldownSeconds = 30
+                        verificationNotice = "Verification email sent! Check your inbox."
+                    }
+                    .addOnFailureListener { exception ->
+                        isResendingVerification = false
+                        verificationError = formatFirebaseAuthError(exception)
+                    }
+            },
+            onBackToSignInClick = {
+                auth.signOut()
+                currentUser = null
+                isEmailVerified = false
+                verificationNotice = null
+                verificationError = null
+                resendCooldownSeconds = 0
             }
         )
     } else {
         LoginScreen(
+            isLoading = isEmailLoading,
             isGoogleLoading = isGoogleLoading,
             errorMessage = authError,
-            onSignInClick = { _, _ ->
+            onClearError = { authError = null },
+            onSignInClick = { email, password ->
+                if (isEmailLoading || isGoogleLoading) return@LoginScreen
                 authError = null
-                isSignedIn = true
+                isEmailLoading = true
+                auth.signInWithEmailAndPassword(email, password)
+                    .addOnSuccessListener {
+                        isEmailLoading = false
+                        currentUser = auth.currentUser
+                        isEmailVerified = auth.currentUser?.isEmailVerified == true
+                    }
+                    .addOnFailureListener { exception ->
+                        isEmailLoading = false
+                        authError = formatFirebaseAuthError(exception)
+                    }
+            },
+            onCreateAccountSubmit = { name, email, password ->
+                if (isEmailLoading || isGoogleLoading) return@LoginScreen
+                authError = null
+                isEmailLoading = true
+                auth.createUserWithEmailAndPassword(email, password)
+                    .addOnSuccessListener { result ->
+                        val createdUser = result.user
+                        fun sendVerificationAndProceed() {
+                            val user = auth.currentUser ?: createdUser
+                            if (user == null) {
+                                isEmailLoading = false
+                                return
+                            }
+                            user.sendEmailVerification()
+                                .addOnSuccessListener {
+                                    isEmailLoading = false
+                                    verificationError = null
+                                    verificationNotice = "Verification email sent! Check your inbox."
+                                    resendCooldownSeconds = 30
+                                    currentUser = auth.currentUser
+                                    isEmailVerified = auth.currentUser?.isEmailVerified == true
+                                }
+                                .addOnFailureListener { exception ->
+                                    isEmailLoading = false
+                                    verificationNotice = null
+                                    verificationError = formatFirebaseAuthError(exception)
+                                    currentUser = auth.currentUser
+                                    isEmailVerified = auth.currentUser?.isEmailVerified == true
+                                }
+                        }
+
+                        if (createdUser != null && name.isNotBlank()) {
+                            val profileUpdates = UserProfileChangeRequest.Builder()
+                                .setDisplayName(name)
+                                .build()
+                            createdUser.updateProfile(profileUpdates)
+                                .addOnCompleteListener {
+                                    sendVerificationAndProceed()
+                                }
+                        } else {
+                            sendVerificationAndProceed()
+                        }
+                    }
+                    .addOnFailureListener { exception ->
+                        isEmailLoading = false
+                        authError = formatFirebaseAuthError(exception)
+                    }
             },
             onDebugSkipClick = if (BuildConfig.DEBUG) {
                 {
@@ -165,7 +315,8 @@ fun QRSafetyScannerRoot(
                             auth.signInWithCredential(firebaseCredential)
                                 .addOnSuccessListener {
                                     isGoogleLoading = false
-                                    isSignedIn = auth.currentUser != null
+                                    currentUser = auth.currentUser
+                                    isEmailVerified = auth.currentUser?.isEmailVerified == true
                                 }
                                 .addOnFailureListener { exception ->
                                     isGoogleLoading = false
@@ -199,6 +350,22 @@ fun QRSafetyScannerRoot(
                 }
             }
         )
+    }
+}
+
+private fun formatFirebaseAuthError(exception: Exception): String {
+    return when (exception) {
+        is FirebaseAuthInvalidUserException ->
+            "No account found for this email. Tap Create account."
+        is FirebaseAuthInvalidCredentialsException ->
+            "Incorrect email or password. Please try again."
+        is FirebaseAuthUserCollisionException ->
+            "An account with this email already exists."
+        is FirebaseAuthWeakPasswordException ->
+            "Password is too weak. Use at least 6 characters."
+        is FirebaseNetworkException ->
+            "Network error. Check your internet connection and try again."
+        else -> exception.localizedMessage ?: "Authentication failed. Please try again."
     }
 }
 
