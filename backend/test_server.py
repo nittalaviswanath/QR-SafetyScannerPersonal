@@ -272,18 +272,34 @@ class CheckEndpointTests(unittest.TestCase):
         self.assertEqual(status, HTTPStatus.NOT_FOUND)
         self.assertIn("error", body)
 
-    def test_api_check_path_and_vercel_handler(self) -> None:
-        from api.check import handler as vercel_handler
+    def test_wsgi_app_post_check_and_405(self) -> None:
+        from server import app as wsgi_app
 
-        self.assertTrue(issubclass(vercel_handler, SafeBrowsingRequestHandler))
+        captured: list[tuple[str, list[tuple[str, str]]]] = []
+
+        def start_response(status: str, headers: list[tuple[str, str]]) -> None:
+            captured.append((status, headers))
+
+        payload = json.dumps({"url": "https://example.com"}).encode("utf-8")
+        environ = {
+            "REQUEST_METHOD": "POST",
+            "PATH_INFO": "/check",
+            "CONTENT_LENGTH": str(len(payload)),
+            "wsgi.input": io.BytesIO(payload),
+        }
         with patch.dict(os.environ, {API_KEY_ENV_VAR: "test-key"}, clear=True):
             with patch("server.urlopen", return_value=_FakeHTTPResponse({})):
-                status, body = self._post_check(
-                    json.dumps({"url": "https://example.com"}).encode("utf-8"),
-                    path="/api/check",
-                )
-        self.assertEqual(status, HTTPStatus.OK)
-        self.assertEqual(body, {"match": False, "threatTypes": []})
+                chunks = wsgi_app(environ, start_response)
+        self.assertTrue(captured[0][0].startswith("200 "))
+        self.assertEqual(json.loads(b"".join(chunks).decode("utf-8")), {"match": False, "threatTypes": []})
+
+        captured.clear()
+        get_chunks = wsgi_app(
+            {"REQUEST_METHOD": "GET", "PATH_INFO": "/check"},
+            start_response,
+        )
+        self.assertTrue(captured[0][0].startswith("405 "))
+        self.assertIn("error", json.loads(b"".join(get_chunks).decode("utf-8")))
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ HOST = "127.0.0.1"
 PORT = 8000
 API_KEY_ENV_VAR = "GOOGLE_SAFE_BROWSING_API_KEY"
 SAFE_BROWSING_URLS_SEARCH_ENDPOINT = "https://safebrowsing.googleapis.com/v5alpha1/urls:search"
-CHECK_PATHS = ("/check", "/api/check")
+CHECK_PATHS = ("/check",)
 REQUEST_TIMEOUT_SECONDS = 10
 MAX_REQUEST_BODY_BYTES = 16 * 1024
 
@@ -195,6 +195,105 @@ def check_url_with_safe_browsing(url: str, timeout: float = REQUEST_TIMEOUT_SECO
     }
 
 
+def _process_request(
+    method: str,
+    raw_path: str,
+    content_length_header: str | None,
+    read_body,
+) -> tuple[int, dict[str, str], dict[str, Any]]:
+    """Shared request router for both the local HTTP server and WSGI app."""
+    path = urlsplit(raw_path).path
+    upper_method = method.upper()
+
+    if upper_method != "POST":
+        if path in CHECK_PATHS:
+            return (
+                HTTPStatus.METHOD_NOT_ALLOWED,
+                {"Allow": "POST"},
+                {"error": "Method not allowed. Use POST /check."},
+            )
+        return HTTPStatus.NOT_FOUND, {}, {"error": "Not found."}
+
+    if path not in CHECK_PATHS:
+        return HTTPStatus.NOT_FOUND, {}, {"error": "Not found."}
+
+    if content_length_header is None or content_length_header == "":
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Missing Content-Length header."}
+
+    try:
+        content_length = int(content_length_header)
+    except ValueError:
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Invalid Content-Length header."}
+
+    if content_length <= 0:
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Request body must not be empty."}
+
+    if content_length > MAX_REQUEST_BODY_BYTES:
+        return (
+            HTTPStatus.REQUEST_ENTITY_TOO_LARGE,
+            {},
+            {"error": f"Request body exceeds maximum size of {MAX_REQUEST_BODY_BYTES} bytes."},
+        )
+
+    raw_body = read_body(content_length)
+    if len(raw_body) != content_length:
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Incomplete request body."}
+
+    try:
+        parsed = json.loads(raw_body.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Request body must be valid UTF-8 JSON."}
+
+    if not isinstance(parsed, dict):
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Request body must be a JSON object."}
+
+    if "url" not in parsed:
+        return HTTPStatus.BAD_REQUEST, {}, {"error": "Missing required 'url' field."}
+
+    try:
+        validated_url = validate_http_url(parsed["url"])
+    except ValueError as exc:
+        return HTTPStatus.BAD_REQUEST, {}, {"error": str(exc)}
+
+    try:
+        result = check_url_with_safe_browsing(validated_url)
+    except SafeBrowsingConfigError as exc:
+        return HTTPStatus.INTERNAL_SERVER_ERROR, {}, {"error": str(exc)}
+    except SafeBrowsingUpstreamError as exc:
+        return exc.status_code, {}, {"error": str(exc)}
+
+    return HTTPStatus.OK, {}, result
+
+
+def app(environ: dict[str, Any], start_response) -> list[bytes]:
+    """Top-level WSGI application entrypoint for Vercel and WSGI servers."""
+    method = environ.get("REQUEST_METHOD", "GET")
+    raw_path = environ.get("PATH_INFO", "/")
+    content_length = environ.get("CONTENT_LENGTH")
+    wsgi_input = environ.get("wsgi.input")
+
+    def read_body(length: int) -> bytes:
+        if wsgi_input is None:
+            return b""
+        return wsgi_input.read(length)
+
+    status_code, extra_headers, payload = _process_request(
+        method=method,
+        raw_path=raw_path,
+        content_length_header=content_length,
+        read_body=read_body,
+    )
+    body = json.dumps(payload).encode("utf-8")
+    status_phrase = HTTPStatus(status_code).phrase
+    headers = [
+        ("Content-Type", "application/json; charset=utf-8"),
+        ("Content-Length", str(len(body))),
+        *extra_headers.items(),
+    ]
+    start_response(f"{int(status_code)} {status_phrase}", headers)
+    return [body]
+
+
 class SafeBrowsingRequestHandler(BaseHTTPRequestHandler):
     """HTTP request handler exposing POST /check."""
 
@@ -211,93 +310,32 @@ class SafeBrowsingRequestHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _read_json_object(self) -> dict[str, Any]:
-        raw_length = self.headers.get("Content-Length")
-        if raw_length is None:
-            raise ValueError("Missing Content-Length header.")
-
-        try:
-            content_length = int(raw_length)
-        except ValueError as exc:
-            raise ValueError("Invalid Content-Length header.") from exc
-
-        if content_length <= 0:
-            raise ValueError("Request body must not be empty.")
-
-        if content_length > MAX_REQUEST_BODY_BYTES:
-            raise OverflowError(
-                f"Request body exceeds maximum size of {MAX_REQUEST_BODY_BYTES} bytes."
-            )
-
-        raw_body = self.rfile.read(content_length)
-        if len(raw_body) != content_length:
-            raise ValueError("Incomplete request body.")
-
-        try:
-            decoded = raw_body.decode("utf-8")
-            parsed = json.loads(decoded)
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise ValueError("Request body must be valid UTF-8 JSON.") from exc
-
-        if not isinstance(parsed, dict):
-            raise ValueError("Request body must be a JSON object.")
-
-        return parsed
+    def _dispatch(self) -> None:
+        status_code, extra_headers, payload = _process_request(
+            method=self.command,
+            raw_path=self.path,
+            content_length_header=self.headers.get("Content-Length"),
+            read_body=self.rfile.read,
+        )
+        self._send_json(status_code, payload, extra_headers=extra_headers or None)
 
     def do_POST(self) -> None:
-        path = urlsplit(self.path).path
-        if path not in CHECK_PATHS:
-            self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
-            return
-
-        try:
-            payload = self._read_json_object()
-            if "url" not in payload:
-                raise ValueError("Missing required 'url' field.")
-            validated_url = validate_http_url(payload["url"])
-        except OverflowError as exc:
-            self._send_json(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": str(exc)})
-            return
-        except ValueError as exc:
-            self._send_json(HTTPStatus.BAD_REQUEST, {"error": str(exc)})
-            return
-
-        try:
-            result = check_url_with_safe_browsing(validated_url)
-        except SafeBrowsingConfigError as exc:
-            self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"error": str(exc)})
-            return
-        except SafeBrowsingUpstreamError as exc:
-            self._send_json(exc.status_code, {"error": str(exc)})
-            return
-
-        self._send_json(HTTPStatus.OK, result)
-
-    def _handle_unsupported_method(self) -> None:
-        path = urlsplit(self.path).path
-        if path in CHECK_PATHS:
-            self._send_json(
-                HTTPStatus.METHOD_NOT_ALLOWED,
-                {"error": "Method not allowed. Use POST /check."},
-                extra_headers={"Allow": "POST"},
-            )
-            return
-        self._send_json(HTTPStatus.NOT_FOUND, {"error": "Not found."})
+        self._dispatch()
 
     def do_GET(self) -> None:
-        self._handle_unsupported_method()
+        self._dispatch()
 
     def do_PUT(self) -> None:
-        self._handle_unsupported_method()
+        self._dispatch()
 
     def do_DELETE(self) -> None:
-        self._handle_unsupported_method()
+        self._dispatch()
 
     def do_PATCH(self) -> None:
-        self._handle_unsupported_method()
+        self._dispatch()
 
     def do_OPTIONS(self) -> None:
-        self._handle_unsupported_method()
+        self._dispatch()
 
 
 def create_server(host: str = HOST, port: int = PORT) -> ThreadingHTTPServer:
