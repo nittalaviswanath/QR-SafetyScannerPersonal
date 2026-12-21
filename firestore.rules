@@ -1,68 +1,8 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Collection: users/{userId}/scan_history
-    // Document ID: auto-generated scan ID
-    // Fields:
-    //   - content: string (required, immutable, 1..2048 chars)
-    //   - normalizedContent: string (required, immutable, 1..2048 chars)
-    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - scannedAt: timestamp (required, immutable)
-    //
-    // Collection: users/{userId}/saved_qrs
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - note: string (optional, 1..80 chars)
-    //   - savedAt: timestamp (required, must equal request.time)
-    //
-    // Collection: users/{userId}/report_history
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - note: string (optional, 1..80 chars)
-    //   - reportedAt: timestamp (required, must equal request.time)
-    //
     // ===============================================================
     // Assumed Data Model
-    // Collection: users/{userId}/scan_history
-    // Document ID: auto-generated scan ID
-    // Fields:
-    //   - content: string (required, immutable, 1..2048 chars)
-    //   - normalizedContent: string (required, immutable, 1..2048 chars)
-    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - scannedAt: timestamp (required, immutable)
-    //
-    // Collection: users/{userId}/saved_qrs
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - note: string (optional, 1..80 chars)
-    //   - savedAt: timestamp (required, must equal request.time)
-    //
-    // Collection: users/{userId}/report_history
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - note: string (optional, 1..80 chars)
-    //   - reportedAt: timestamp (required, must equal request.time)
-    //
     // ===============================================================
     //
     // Collection: reported_qrs
@@ -74,70 +14,6 @@ service cloud.firestore {
     //   - reportedByUid: string (required, immutable, must equal request.auth.uid)
     //   - reportedAt: timestamp (required, immutable, must equal request.time)
     //
-    // Collection: users/{userId}/scan_history
-    // Document ID: auto-generated scan ID
-    // Fields:
-    //   - content: string (required, immutable, 1..2048 chars)
-    //   - normalizedContent: string (required, immutable, 1..2048 chars)
-    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - scannedAt: timestamp (required, immutable)
-    //
-    // Collection: users/{userId}/saved_qrs
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - note: string (optional, 1..80 chars)
-    //   - savedAt: timestamp (required, must equal request.time)
-    //
-    // Collection: users/{userId}/report_history
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - note: string (optional, 1..80 chars)
-    //   - reportedAt: timestamp (required, must equal request.time)
-    //
-    // ===============================================================
-
-    // Collection: users/{userId}/scan_history
-    // Document ID: auto-generated scan ID
-    // Fields:
-    //   - content: string (required, immutable, 1..2048 chars)
-    //   - normalizedContent: string (required, immutable, 1..2048 chars)
-    //   - contentHash: string (required, immutable, 64 lowercase hex chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - scannedAt: timestamp (required, immutable)
-    //
-    // Collection: users/{userId}/saved_qrs
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - safetyStatus: string (required, SAFE|THREAT|NOT_URL|ERROR|CHECKING)
-    //   - communityFlagged: bool (required)
-    //   - note: string (optional, 1..80 chars)
-    //   - savedAt: timestamp (required, must equal request.time)
-    //
-    // Collection: users/{userId}/report_history
-    // Document ID: SHA-256 hex digest of normalizedContent (64 lowercase hex chars)
-    // Fields:
-    //   - contentHash: string (required, immutable, matches document ID)
-    //   - content: string (required, 1..2048 chars)
-    //   - normalizedContent: string (required, 1..2048 chars)
-    //   - note: string (optional, 1..80 chars)
-    //   - reportedAt: timestamp (required, must equal request.time)
-    //
-    // ===============================================================
-    // Helper Functions
     // Collection: users/{userId}/scan_history
     // Document ID: auto-generated scan ID
     // Fields:
@@ -188,6 +64,14 @@ service cloud.firestore {
         || (request.resource.data.note is string
           && request.resource.data.note.size() >= 1
           && request.resource.data.note.size() <= 80);
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
     }
 
     function isValidScanHistoryFields() {
@@ -277,14 +161,6 @@ service cloud.firestore {
         && request.resource.data.normalizedContent.size() <= 2048
         && isValidOptionalNote()
         && request.resource.data.reportedAt == request.time;
-    }
-
-    function hasRequiredFields(fields) {
-      return request.resource.data.keys().hasAll(fields);
-    }
-
-    function hasOnlyAllowedFields(fields) {
-      return request.resource.data.keys().hasOnly(fields);
     }
 
     function isValidQrReport(contentHash) {

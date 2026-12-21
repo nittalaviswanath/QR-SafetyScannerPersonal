@@ -9,7 +9,7 @@ import org.json.JSONObject
 
 // LOCAL DEVELOPMENT ONLY: Points to 127.0.0.1:8000 (e.g., via `adb reverse tcp:8000 tcp:8000`).
 // Replace with your HTTPS backend URL before release.
-private const val BACKEND_CHECK_URL = "http://127.0.0.1:8000/check"
+private const val BACKEND_CHECK_URL = "https://qr-safety-scanner-personal-1.vercel.app/check"
 private const val TIMEOUT_MS = 10_000
 
 sealed interface UrlCheckState {

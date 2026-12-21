@@ -1098,6 +1098,7 @@ private fun HistoryTabContent(
                             note = null,
                             timestampMillis = item.scannedAtMillis,
                             safetyStatus = item.safetyStatus,
+                            isActivelyChecking = item.id.startsWith("local-"),
                             communityFlagged = item.communityFlagged
                         )
                     }
@@ -1189,6 +1190,7 @@ private fun PersistedQrItemCard(
     note: String?,
     timestampMillis: Long?,
     safetyStatus: String?,
+    isActivelyChecking: Boolean = false,
     communityFlagged: Boolean,
     actionLabel: String? = null,
     onActionClick: (() -> Unit)? = null
@@ -1197,7 +1199,11 @@ private fun PersistedQrItemCard(
         "THREAT" -> Triple("Threat", DangerRedBg, DangerRedText)
         "SAFE" -> Triple("Safe", SafeGreenBg, SafeGreenText)
         "ERROR" -> Triple("Couldn’t check", NeutralBadgeBg, NeutralBadgeText)
-        "CHECKING" -> Triple("Checking…", NeutralBadgeBg, NeutralBadgeText)
+        "CHECKING" -> Triple(
+            if (isActivelyChecking) "Checking…" else "Not checked",
+            NeutralBadgeBg,
+            NeutralBadgeText
+        )
         "NOT_URL" -> Triple("Not a URL", NeutralBadgeBg, NeutralBadgeText)
         else -> null
     }

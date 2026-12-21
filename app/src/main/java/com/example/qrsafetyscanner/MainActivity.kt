@@ -73,6 +73,7 @@ import com.google.firebase.auth.UserProfileChangeRequest
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.concurrent.Executors
@@ -535,12 +536,9 @@ fun QRScannerApp(
 
         val normalized = normalizeQrContent(text)
         val contentHash = hashNormalizedQrContent(normalized)
-        var latestUrlState: UrlCheckState = initialState
-        var latestFlagged = false
-        var historyDocId: String? = null
+        val localId = "local-$currentScanId"
 
         if (currentUid != null) {
-            val localId = "local-$currentScanId"
             historyItems = listOf(
                 ScanHistoryItem(
                     id = localId,
@@ -552,45 +550,55 @@ fun QRScannerApp(
                     scannedAtMillis = System.currentTimeMillis()
                 )
             ) + historyItems
-            historyDocId = UserQrRepository.addScanHistory(text, initialState, false)
-            if (historyDocId != null) {
-                historyItems = historyItems.map { item ->
-                    if (item.id == localId) item.copy(id = historyDocId) else item
-                }
-            }
         }
 
-        launch {
-            val flagResult = QrReportRepository.checkIfReported(text)
-            communityFlagState = flagResult
-            if (flagResult == CommunityFlagState.Flagged) {
-                latestFlagged = true
-                recentScans = recentScans.map { item ->
-                    if (item.id == currentScanId) item.copy(isCommunityFlagged = true) else item
+        // Run checks and persist only after both resolve so Firestore never stores "CHECKING".
+        appScope.launch {
+            val flagDeferred = async {
+                val flagResult = QrReportRepository.checkIfReported(text)
+                if (scanCounter == currentScanId && decodedText == text) {
+                    communityFlagState = flagResult
                 }
-                historyDocId?.let { docId ->
-                    historyItems = historyItems.map { item ->
-                        if (item.id == docId) item.copy(communityFlagged = true) else item
+                val isFlagged = flagResult == CommunityFlagState.Flagged
+                if (isFlagged) {
+                    recentScans = recentScans.map { item ->
+                        if (item.id == currentScanId) item.copy(isCommunityFlagged = true) else item
                     }
-                    UserQrRepository.updateScanHistoryStatus(docId, latestUrlState, true)
+                    historyItems = historyItems.map { item ->
+                        if (item.id == localId) item.copy(communityFlagged = true) else item
+                    }
                 }
+                isFlagged
             }
-        }
 
-        if (validUrl != null) {
-            launch {
-                val resultState = checkUrlSafety(validUrl)
-                latestUrlState = resultState
-                urlCheckState = resultState
-                recentScans = recentScans.map { item ->
-                    if (item.id == currentScanId) item.copy(urlCheckState = resultState) else item
-                }
-                historyDocId?.let { docId ->
+            val urlDeferred = if (validUrl != null) {
+                async {
+                    val resultState = checkUrlSafety(validUrl)
+                    if (scanCounter == currentScanId && decodedText == text) {
+                        urlCheckState = resultState
+                    }
+                    recentScans = recentScans.map { item ->
+                        if (item.id == currentScanId) item.copy(urlCheckState = resultState) else item
+                    }
                     val statusCode = toSafetyStatusCode(resultState)
                     historyItems = historyItems.map { item ->
-                        if (item.id == docId) item.copy(safetyStatus = statusCode) else item
+                        if (item.id == localId) item.copy(safetyStatus = statusCode) else item
                     }
-                    UserQrRepository.updateScanHistoryStatus(docId, resultState, latestFlagged)
+                    resultState
+                }
+            } else {
+                null
+            }
+
+            val finalFlagged = flagDeferred.await()
+            val finalUrlState = urlDeferred?.await() ?: initialState
+
+            if (currentUid != null) {
+                val savedDocId = UserQrRepository.addScanHistory(text, finalUrlState, finalFlagged)
+                if (savedDocId != null) {
+                    historyItems = historyItems.map { item ->
+                        if (item.id == localId) item.copy(id = savedDocId) else item
+                    }
                 }
             }
         }
