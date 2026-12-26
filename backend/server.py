@@ -17,10 +17,45 @@ from urllib.request import Request, urlopen
 HOST = "127.0.0.1"
 PORT = 8000
 API_KEY_ENV_VAR = "GOOGLE_SAFE_BROWSING_API_KEY"
+GROQ_API_KEY_ENV_VAR = "GROQ_API_KEY"
+GROQ_MODEL_ENV_VAR = "GROQ_MODEL"
+DEFAULT_GROQ_MODEL = "llama-3.1-8b-instant"
 SAFE_BROWSING_URLS_SEARCH_ENDPOINT = "https://safebrowsing.googleapis.com/v5alpha1/urls:search"
+GROQ_CHAT_COMPLETIONS_ENDPOINT = "https://api.groq.com/openai/v1/chat/completions"
 CHECK_PATHS = ("/check",)
+CATEGORIZE_PATHS = ("/categorize",)
 REQUEST_TIMEOUT_SECONDS = 10
 MAX_REQUEST_BODY_BYTES = 16 * 1024
+
+URL_CATEGORIES: tuple[str, ...] = (
+    "Entertainment & Streaming",
+    "Financial & Investing",
+    "Banking & Payments",
+    "Shopping & E-commerce",
+    "Social Media",
+    "Messaging & Communication",
+    "News & Media",
+    "Education",
+    "Technology & Software",
+    "Health & Medical",
+    "Travel & Transport",
+    "Food & Dining",
+    "Government & Public Services",
+    "Business & Productivity",
+    "Gaming",
+    "Sports",
+    "Real Estate",
+    "Jobs & Careers",
+    "Dating",
+    "Gambling & Betting",
+    "Cryptocurrency",
+    "Adult & Pornographic",
+    "Cloud & File Sharing",
+    "Charity & Nonprofit",
+    "Redirect / Short Link",
+    "Unknown",
+)
+_URL_CATEGORY_LOOKUP: dict[str, str] = {cat.lower(): cat for cat in URL_CATEGORIES}
 
 
 class SafeBrowsingConfigError(Exception):
@@ -73,6 +108,130 @@ def get_api_key() -> str:
             f"Missing {API_KEY_ENV_VAR} environment variable."
         )
     return api_key
+
+
+def get_groq_api_key() -> str:
+    """Read the Groq API key strictly from the environment."""
+    api_key = os.environ.get(GROQ_API_KEY_ENV_VAR, "").strip()
+    if not api_key:
+        raise SafeBrowsingConfigError(
+            f"Missing {GROQ_API_KEY_ENV_VAR} environment variable."
+        )
+    return api_key
+
+
+def _normalize_category_response(raw_text: str) -> str:
+    """Map Groq model output strictly to one of the 26 allowed categories."""
+    cleaned = raw_text.strip().strip("\"'`").rstrip(".").strip()
+    if cleaned.lower() in _URL_CATEGORY_LOOKUP:
+        return _URL_CATEGORY_LOOKUP[cleaned.lower()]
+    # Handle numbered responses like "1. Entertainment & Streaming"
+    if "." in cleaned:
+        after_dot = cleaned.split(".", 1)[1].strip().strip("\"'`").rstrip(".").strip()
+        if after_dot.lower() in _URL_CATEGORY_LOOKUP:
+            return _URL_CATEGORY_LOOKUP[after_dot.lower()]
+    return "Unknown"
+
+
+def categorize_url_with_groq(url: str, timeout: float = REQUEST_TIMEOUT_SECONDS) -> dict[str, Any]:
+    """Classify a URL's hostname into one of URL_CATEGORIES using Groq without fetching the site."""
+    api_key = get_groq_api_key()
+    model = os.environ.get(GROQ_MODEL_ENV_VAR, DEFAULT_GROQ_MODEL).strip() or DEFAULT_GROQ_MODEL
+
+    parsed = urlsplit(url)
+    host = (parsed.hostname or "").lower().rstrip(".")
+    if not host:
+        return {"host": None, "category": "Unknown", "isShortLink": False}
+
+    category_list = "\n".join(f"- {cat}" for cat in URL_CATEGORIES)
+    system_prompt = (
+        "You classify website hostnames into exactly one category from the list below. "
+        "Respond with ONLY the exact category name and nothing else. "
+        "If you are not sure what the domain is, respond with Unknown.\n\n"
+        f"{category_list}"
+    )
+
+    body_bytes = json.dumps(
+        {
+            "model": model,
+            "temperature": 0,
+            "max_tokens": 32,
+            "messages": [
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": f"Hostname: {host}"},
+            ],
+        }
+    ).encode("utf-8")
+
+    req = Request(
+        GROQ_CHAT_COMPLETIONS_ENDPOINT,
+        data=body_bytes,
+        method="POST",
+        headers={
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {api_key}",
+            "User-Agent": "QRSafetyScannerBackend/1.0",
+        },
+    )
+
+    try:
+        with urlopen(req, timeout=timeout) as resp:
+            raw_body = resp.read()
+    except HTTPError as exc:
+        err_body = b""
+        try:
+            err_body = exc.read()
+        except OSError:
+            pass
+        err_msg = _extract_google_error_message(err_body)
+        detail = f": {err_msg}" if err_msg else ""
+        raise SafeBrowsingUpstreamError(
+            f"Groq API returned HTTP {exc.code}{detail}",
+            status_code=HTTPStatus.BAD_GATEWAY,
+        ) from None
+    except (TimeoutError, socket.timeout):
+        raise SafeBrowsingUpstreamError(
+            "Timed out while contacting Groq service.",
+            status_code=HTTPStatus.GATEWAY_TIMEOUT,
+        ) from None
+    except URLError as exc:
+        reason = getattr(exc, "reason", None)
+        if isinstance(reason, (TimeoutError, socket.timeout)):
+            raise SafeBrowsingUpstreamError(
+                "Timed out while contacting Groq service.",
+                status_code=HTTPStatus.GATEWAY_TIMEOUT,
+            ) from None
+        raise SafeBrowsingUpstreamError(
+            "Unable to reach Groq service.",
+            status_code=HTTPStatus.BAD_GATEWAY,
+        ) from None
+    except OSError:
+        raise SafeBrowsingUpstreamError(
+            "Network error while contacting Groq service.",
+            status_code=HTTPStatus.BAD_GATEWAY,
+        ) from None
+
+    try:
+        data = json.loads(raw_body.decode("utf-8"))
+        choices = data.get("choices") or []
+        content = ""
+        if isinstance(choices, list) and choices and isinstance(choices[0], dict):
+            message = choices[0].get("message") or {}
+            if isinstance(message, dict) and isinstance(message.get("content"), str):
+                content = message["content"]
+    except (UnicodeDecodeError, json.JSONDecodeError, AttributeError):
+        raise SafeBrowsingUpstreamError(
+            "Received invalid JSON from Groq service.",
+            status_code=HTTPStatus.BAD_GATEWAY,
+        ) from None
+
+    category = _normalize_category_response(content)
+    return {
+        "host": host,
+        "category": category,
+        "isShortLink": category == "Redirect / Short Link",
+    }
 
 
 def _extract_google_error_message(raw_body: bytes) -> str | None:
@@ -204,17 +363,18 @@ def _process_request(
     """Shared request router for both the local HTTP server and WSGI app."""
     path = urlsplit(raw_path).path
     upper_method = method.upper()
+    allowed_paths = CHECK_PATHS + CATEGORIZE_PATHS
 
     if upper_method != "POST":
-        if path in CHECK_PATHS:
+        if path in allowed_paths:
             return (
                 HTTPStatus.METHOD_NOT_ALLOWED,
                 {"Allow": "POST"},
-                {"error": "Method not allowed. Use POST /check."},
+                {"error": f"Method not allowed. Use POST {path}."},
             )
         return HTTPStatus.NOT_FOUND, {}, {"error": "Not found."}
 
-    if path not in CHECK_PATHS:
+    if path not in allowed_paths:
         return HTTPStatus.NOT_FOUND, {}, {"error": "Not found."}
 
     if content_length_header is None or content_length_header == "":
@@ -256,7 +416,10 @@ def _process_request(
         return HTTPStatus.BAD_REQUEST, {}, {"error": str(exc)}
 
     try:
-        result = check_url_with_safe_browsing(validated_url)
+        if path in CATEGORIZE_PATHS:
+            result = categorize_url_with_groq(validated_url)
+        else:
+            result = check_url_with_safe_browsing(validated_url)
     except SafeBrowsingConfigError as exc:
         return HTTPStatus.INTERNAL_SERVER_ERROR, {}, {"error": str(exc)}
     except SafeBrowsingUpstreamError as exc:

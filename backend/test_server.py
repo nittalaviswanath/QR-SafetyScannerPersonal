@@ -13,9 +13,11 @@ from urllib.request import Request
 
 from server import (
     API_KEY_ENV_VAR,
+    GROQ_API_KEY_ENV_VAR,
     HOST,
     PORT,
     SafeBrowsingRequestHandler,
+    _normalize_category_response,
     validate_http_url,
 )
 
@@ -300,6 +302,97 @@ class CheckEndpointTests(unittest.TestCase):
         )
         self.assertTrue(captured[0][0].startswith("405 "))
         self.assertIn("error", json.loads(b"".join(get_chunks).decode("utf-8")))
+
+    def test_categorize_missing_groq_key_returns_500(self) -> None:
+        with patch.dict(os.environ, {}, clear=True):
+            status, body = self._post_check(
+                json.dumps({"url": "https://lionsgateplay.com/"}).encode("utf-8"),
+                path="/categorize",
+            )
+        self.assertEqual(status, HTTPStatus.INTERNAL_SERVER_ERROR)
+        self.assertIn("GROQ_API_KEY", body["error"])
+
+    def test_categorize_returns_category_and_sends_only_host(self) -> None:
+        captured: dict = {}
+
+        def fake_urlopen(req: Request, timeout: float = 10):
+            captured["url"] = req.full_url
+            captured["headers"] = {k.lower(): v for k, v in req.header_items()}
+            captured["body"] = json.loads(req.data.decode("utf-8"))
+            return _FakeHTTPResponse(
+                {"choices": [{"message": {"content": "Entertainment & Streaming"}}]}
+            )
+
+        with patch.dict(os.environ, {GROQ_API_KEY_ENV_VAR: "test-groq-key"}, clear=True):
+            with patch("server.urlopen", side_effect=fake_urlopen):
+                status, body = self._post_check(
+                    json.dumps({"url": "https://www.lionsgateplay.com/watch?token=secret123"}).encode("utf-8"),
+                    path="/categorize",
+                )
+
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(
+            body,
+            {
+                "host": "www.lionsgateplay.com",
+                "category": "Entertainment & Streaming",
+                "isShortLink": False,
+            },
+        )
+        self.assertEqual(captured["headers"].get("authorization"), "Bearer test-groq-key")
+        sent_messages = json.dumps(captured["body"]["messages"])
+        self.assertIn("www.lionsgateplay.com", sent_messages)
+        self.assertNotIn("secret123", sent_messages)
+
+    def test_categorize_short_link_sets_flag(self) -> None:
+        with patch.dict(os.environ, {GROQ_API_KEY_ENV_VAR: "test-groq-key"}, clear=True):
+            with patch(
+                "server.urlopen",
+                return_value=_FakeHTTPResponse(
+                    {"choices": [{"message": {"content": "25. Redirect / Short Link"}}]}
+                ),
+            ):
+                status, body = self._post_check(
+                    json.dumps({"url": "https://bit.ly/abc"}).encode("utf-8"),
+                    path="/categorize",
+                )
+
+        self.assertEqual(status, HTTPStatus.OK)
+        self.assertEqual(body["category"], "Redirect / Short Link")
+        self.assertTrue(body["isShortLink"])
+
+    def test_categorize_unknown_output_falls_back_to_unknown(self) -> None:
+        self.assertEqual(_normalize_category_response("Something Random"), "Unknown")
+        self.assertEqual(_normalize_category_response("  Gambling & Betting. "), "Gambling & Betting")
+
+    def test_categorize_groq_error_does_not_leak_key(self) -> None:
+        secret = "gsk_super_secret_key"
+        err_stream = io.BytesIO(
+            json.dumps({"error": {"message": "Invalid API Key"}}).encode("utf-8")
+        )
+        http_err = HTTPError(
+            url="https://api.groq.com/openai/v1/chat/completions",
+            code=401,
+            msg="Unauthorized",
+            hdrs=None,
+            fp=err_stream,
+        )
+        with patch.dict(os.environ, {GROQ_API_KEY_ENV_VAR: secret}, clear=True):
+            with patch("server.urlopen", side_effect=http_err):
+                status, body = self._post_check(
+                    json.dumps({"url": "https://example.com"}).encode("utf-8"),
+                    path="/categorize",
+                )
+
+        self.assertEqual(status, HTTPStatus.BAD_GATEWAY)
+        self.assertIn("HTTP 401", body["error"])
+        self.assertNotIn(secret, json.dumps(body))
+
+    def test_categorize_get_returns_405(self) -> None:
+        status, headers, body = self._dispatch("GET", "/categorize")
+        self.assertEqual(status, HTTPStatus.METHOD_NOT_ALLOWED)
+        self.assertEqual(headers.get("allow"), "POST")
+        self.assertIn("error", body)
 
 
 if __name__ == "__main__":
